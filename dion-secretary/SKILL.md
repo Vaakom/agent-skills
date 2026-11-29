@@ -2,7 +2,7 @@
 name: dion-secretary
 description: Record Dion meetings on Windows, transcribe locally and prepare Russian minutes with Codex by default or a local model on explicit request. Use for recording, stopping and processing Dion meeting recordings.
 metadata:
-  version: "2.3.0"
+  version: "2.4.0"
 ---
 
 # Dion secretary
@@ -32,12 +32,15 @@ Close both WAV tracks and save stop-reason.json before launching the detached pr
 
 Immediately report failed stages, timeouts and unexpected worker exit before diagnosing or retrying. If start failed, explicitly say «Запись не началась». Check actual audio duration and worker state: a WAV header alone is not captured audio. Preserve partial sources. Distinguish recorded audio, completed transcription and completed minutes. Do not promise chat monitoring after the turn ends.
 
+If the remote stream stops or ceases to deliver buffers, the recorder warns and retries the original matching WASAPI loopback endpoint. It keeps recovered segments and logs attempts in `audio-recovery.jsonl`. The finalized remote WAV contains silence for detected gaps so later timestamps remain on the original timeline. Treat those gaps as missing audio.
+
 An unsuccessful `start` also requests a detached, persistent Windows alert with the failure reason. Alert delivery is separate from the recording result; if Windows cannot show it, report that limitation in chat. A microphone failure alone is not a failed start when the remote track records successfully.
 
 ## Transcription and speaker evidence
 
-- `process --session DIRECTORY`: transcribe a cleanly stopped session.
+- `process --session DIRECTORY`: transcribe a cleanly stopped session. Use `--allow-partial` for an explicitly requested recovery of a finalized failed recording. Verify the recorder has exited, use readable WAV tracks, and preserve the completeness notice in the transcript and minutes.
 - `process --file AUDIO_OR_VIDEO --title "Title"`: process an existing file; `--resume DIRECTORY` reuses its matching checkpoint.
+- Whisper also accepts `process --session DIRECTORY --resume DIRECTORY` for the same session. New checkpoints validate source hashes and recognition settings before resuming.
 - `--speaker-mode browser` is the default. Import names from matching browser journals; never require voice clustering for this mode.
 - Use `--speaker-mode voice` only on an explicit request; it needs separately configured local diarization models. `--num-speakers N` is optional, never assume two speakers. Do not silently bypass a diarization failure.
 
@@ -57,7 +60,11 @@ Default `--minutes-provider codex`: speech remains local, then the assistant rea
 
 For an existing transcript use `summarize --transcript PATH --minutes-provider codex`; recognition is not repeated. Finalization checks the source hash and backs up an existing target.
 
+The minutes job saves `token-usage.json` in its session folder. Local minutes collect Ollama counters automatically. For a dedicated Codex CLI run, pass its `codex exec --json` event file to `finalize-minutes --codex-usage PATH` and optionally specify `--codex-model MODEL`. In a normal chat without run counters, record `unavailable` with null values. The report stores counters only and adds no model calls.
+
 Capture the actual topic, final decisions, explicit commitments, unresolved questions and material corrections. Distinguish proposals from agreements and possibilities from obligations. Do not invent people, acronym expansions, owners or deadlines. Preserve supplied names and `?`; cite timestamps for decisions and tasks. Do not mention Codex or the provider in the rendered title/body/footer; internal job JSON retains routing metadata.
+
+Put decisions and tasks under `## Решения` and `## Задачи` as list items or table rows. Cite exact transcript turn timestamps in square brackets. Finalization flags missing or unresolved references for review. A matching timestamp still requires checking that the turn supports the claim.
 
 Explicit local wording or a named local model selects `--minutes-provider local`; `--minutes-model TAG` also selects local. Keep meeting content out of assistant context for that request. Never silently switch providers or models. The bundled `local_minutes.py` and `fact_context.py` extract source-ID-bound facts and check each against the transcript plus neighboring turns (three turns / fifteen seconds). Unsupported facts, owners and deadlines are omitted. Checks are fallible; retain the local-draft warning and checkpoints. Over-budget transcripts fail rather than truncate. The model unloads afterwards. Current inference settings: think=false, num_ctx=32768, temperature=0.6, seed=42, draft budget=12000 and check budget=2500.
 

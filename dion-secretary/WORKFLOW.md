@@ -48,3 +48,7 @@ Recording startup: `secretary.py start` checks the WASAPI loopback first. A miss
 Recording health: secretary.py callbacks count written frames; recording_health.py detects missing buffers and duration gaps. Status exposes each track separately. After WAV finalization, recording-report.json inspects actual durations; journal binding and unknown name coverage are separate. doctor isolates readiness checks without starting services.
 
 Version diagnostics: installation_versions.py consumes fresh journal metadata. Stop: recording_health.py saves recording-summary.md; secretary.py returns it and appends it to automatic completion. Processing remains separate.
+
+Recovery: secretary.py retries the original loopback endpoint and capture_recovery.py preserves source segments and timeline gaps. A finalized failed session can be processed explicitly with `--allow-partial`. whisper_checkpoint.py validates resumable Whisper progress. minutes_handoff.py flags unresolved evidence references in Codex decisions and tasks and copies the completeness notice.
+
+Token usage: token_usage.py saves `token-usage.json` in the minutes job folder, using Ollama response counters or a supplied Codex CLI completion event.

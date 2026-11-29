@@ -4,6 +4,24 @@ from pathlib import Path
 import wave
 
 
+def readable_wavs(tracks):
+    """Require a nonempty PCM stream whose declared payload is actually readable."""
+    available = []
+    for label, path in tracks:
+        try:
+            with wave.open(str(path), 'rb') as stream:
+                frames = stream.getnframes()
+                if not frames:
+                    continue
+                stream.setpos(frames - 1)
+                if len(stream.readframes(1)) != stream.getnchannels() * stream.getsampwidth():
+                    continue
+                available.append((label, path, frames / stream.getframerate()))
+        except (OSError, EOFError, wave.Error, ZeroDivisionError):
+            continue
+    return available
+
+
 class AudioHealth:
     def __init__(self, started, stall_seconds=5.0):
         self.started = started

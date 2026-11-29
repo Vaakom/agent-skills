@@ -74,6 +74,35 @@ class Modes(unittest.TestCase):
         self.assertEqual(Path(data['protocol']).name,'2026-10-18_01-00-00_Тест.md')
         self.assertEqual(data['state'],'awaiting_codex')
         self.assertEqual(data['created'],'2026-10-18T01:00:00')
+    def test_codex_usage_only_saves_counters(self):
+        path,_=self.prep()
+        draft=self.work/'draft.md';draft.write_text('Итоги.','utf-8')
+        result=h.finalize(path,draft,lambda *a:{})
+        usage_path=Path(result['token_usage'])
+        self.assertIsNone(json.loads(usage_path.read_text('utf-8'))['input_tokens'])
+        events=self.work/'events.jsonl'
+        events.write_text('{"type":"item.completed","text":"private payload"}\n'
+                          '{"type":"turn.completed","usage":{"input_tokens":120,"cached_input_tokens":100,'
+                          '"output_tokens":14,"reasoning_output_tokens":0}}\n','utf-8')
+        h.finalize(path,draft,lambda *a:{},codex_usage=events)
+        report=usage_path.read_text('utf-8')
+        self.assertNotIn('private payload',report)
+        usage=json.loads(report)
+        self.assertEqual((usage['status'],usage['input_tokens'],usage['cached_input_tokens'],usage['output_tokens']),
+                         ('measured',120,100,14))
+    def test_local_usage_excludes_model_unload(self):
+        replies = [{'done_reason':'stop','message':{'content':'{}'},'prompt_eval_count':i,'eval_count':2}
+                   for i in (10, 20)]
+        def build(text, call, *_):
+            call('extract', text, {})
+            call('verify', text, {})
+            return '## Главное\n\nПроверка.', {}
+        with patch.object(lm,'build_minutes',side_effect=build),patch.object(secretary,'ensure_ollama'), \
+                patch.object(secretary,'api',side_effect=[*replies, {'eval_count':100}]),patch.object(secretary,'output'):
+            result = secretary.create_minutes_handoff(self.source,self.work/'meeting.md','Тест','date',self.work,'local')
+        usage = json.loads(Path(result['token_usage']).read_text('utf-8'))
+        self.assertEqual((usage['status'], usage['input_tokens'], usage['output_tokens'], usage['responses']),
+                         ('measured',30,4,2))
     def test_named_model_selects_local_cli(self):
         with patch.object(sys,'argv',['secretary.py','summarize','--transcript',str(self.source),'--minutes-model','installed-model']),patch.dict(secretary.CONFIG),patch.object(secretary,'summarize_existing') as run:
             secretary.main()

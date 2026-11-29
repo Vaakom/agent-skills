@@ -21,15 +21,26 @@ def prepare(transcript,target,title,created,session,provider='codex'):
     path=Path(session)/'minutes-handoff.json'
     path.write_text(json.dumps(data,ensure_ascii=False,indent=2),'utf-8')
     return path,data
-def finalize(handoff,draft,linker):
+def finalize(handoff,draft,linker, *, codex_usage=None, codex_model=None):
     handoff=Path(handoff)
     data=json.loads(handoff.read_text('utf-8'))
     if digest(data['transcript'])!=data['source_sha256']:raise RuntimeError('Transcript changed; prepare a fresh summary handoff.')
     body=Path(draft).read_text('utf-8').strip()
     if not body:raise ValueError('Empty summary; existing note retained.')
-    from transcript_links import link_timestamps
+    from transcript_links import link_timestamps, mark_minutes_evidence
     transcript=Path(data['transcript'])
-    body=link_timestamps(body,transcript.read_text('utf-8'),transcript.name)
+    source = transcript.read_text('utf-8')
+    codex = data['provider'] == 'codex'
+    if not codex and (codex_usage or codex_model):
+        raise ValueError('Codex usage is only accepted for Codex minutes.')
+    if codex:
+        from token_usage import codex_report, save
+        usage = codex_report(codex_usage, codex_model)
+        body = mark_minutes_evidence(body, source)
+    body = link_timestamps(body, source, transcript.name, exact_only=codex)
+    completeness = next((line for line in source.splitlines() if line.startswith('> **Полнота записи.** ')), '')
+    if completeness:
+        body = completeness + '\n\n' + body
     note=Path(data['protocol']);note.parent.mkdir(parents=True,exist_ok=True)
     header='# '+data['title']+'\n\nДата: '+data['created']+'\n\n'
     if data['provider'] == 'local': header += 'Резюме: local\n\n'
@@ -40,5 +51,7 @@ def finalize(handoff,draft,linker):
     tmp=note.with_suffix('.tmp');tmp.write_text(content,'utf-8');tmp.replace(note)
     link=linker(note,data['title'])
     data.update(state='complete',meeting_link=link)
+    if codex:
+        data['token_usage'] = save(data['session'], usage)
     handoff.write_text(json.dumps(data,ensure_ascii=False,indent=2),'utf-8')
     return data

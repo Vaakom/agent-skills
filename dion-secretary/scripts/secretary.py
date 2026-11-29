@@ -171,33 +171,44 @@ def record(args):
     levels, errors = {}, []
     audio_clocks = {}
     from recording_health import AudioHealth, inspect_wavs, journal_diagnostic, inspect_journal, save_recording_summary
+    from capture_recovery import assemble_remote, device_signature, matching_device, record_event, report_capture_gaps
     health = AudioHealth(start_time)
     health_notified = set()
     lock = threading.Lock()
     reminders = None
+    segments = []
+    segment_offsets = {}
+    logged_offsets = set()
+    opened = {}
+    capture_gaps = []
+    assembly_attempted = False
     try:
         with pa.PyAudio() as p:
             tracks = [('remote', args.speaker)] + ([] if args.no_mic else [('microphone', args.mic)])
             mic_warning = json.loads((session / 'meta.json').read_text('utf-8')).get('microphone_warning')
             if mic_warning:
                 errors.append(mic_warning)
-            for label, index in tracks:
+            def open_track(label, index, path, recovering=False):
                 wav = None
                 try:
                     device = p.get_device_info_by_index(index)
                     channels, rate = int(device['maxInputChannels']), int(device['defaultSampleRate'])
-                    wav = wave.open(str(session / (label + '.wav')), 'wb')
+                    wav = wave.open(str(path), 'wb')
                     wav.setnchannels(channels); wav.setsampwidth(2); wav.setframerate(rate)
                     with lock:
-                        health.register(label, rate, channels)
+                        if not recovering:
+                            health.register(label, rate, channels)
 
-                    def callback(data, count, timing, flags, label=label, wav=wav, rate=rate):
+                    def callback(data, count, timing, flags):
                         try:
+                            now = time.monotonic()
                             with lock:
-                                if label not in audio_clocks:
-                                    audio_clocks[label] = time.monotonic() - count / rate
+                                if data and label not in audio_clocks:
+                                    audio_clocks[label] = now - count / rate
                                     write_json(session / 'recording_clock.json',
                                                {k + '_monotonic': v for k, v in audio_clocks.items()})
+                                if recovering and data and path not in segment_offsets:
+                                    segment_offsets[path] = max(0.0, now - count / rate - audio_clocks[label])
                             wav.writeframesraw(data)
                             with lock:
                                 health.received(label, len(data), time.monotonic())
@@ -215,10 +226,18 @@ def record(args):
                     streams[label] = p.open(format=pa.paInt16, channels=channels, rate=rate, input=True,
                                             input_device_index=index, frames_per_buffer=2048, stream_callback=callback)
                     files[label] = wav
-                except Exception as exc:
+                    opened[label] = time.monotonic()
+                except Exception:
                     if wav is not None:
                         try: wav.close()
                         except Exception: pass
+                    raise
+
+            remote_device = device_signature(p.get_device_info_by_index(args.speaker))
+            for label, index in tracks:
+                try:
+                    open_track(label, index, session / (label + '.wav'))
+                except Exception as exc:
                     if label == 'remote':
                         raise
                     path = session / 'microphone.wav'
@@ -248,6 +267,8 @@ def record(args):
             observations = set()
             last_observation = None
             automatic_reason = None
+            retry_at = 0.0
+            attempt = 0
             while not (session / 'stop.flag').exists():
                 try:
                     detected = monitor.poll() if monitor else None
@@ -276,8 +297,40 @@ def record(args):
                                             result_name='meeting-observation-' + str(len(observations)) + '.json')
                     except Exception as exc:
                         errors.append('meeting notification: ' + str(exc))
-                if not streams['remote'].is_active():
-                    raise RuntimeError('Remote audio stream stopped unexpectedly; recordings retained.')
+                now = time.monotonic()
+                if 'remote' in streams:
+                    with lock:
+                        last_buffer = health.tracks['remote']['last_at']
+                    active = streams['remote'].is_active()
+                    if not active or now - max(opened['remote'], last_buffer or 0) >= health.stall_seconds:
+                        issue = 'stalled' if active else 'stream_inactive'
+                        streams['remote'].close()
+                        del streams['remote']
+                        files.pop('remote').close()
+                        errors.append(f'Remote loopback {issue}; trying the original endpoint.')
+                        record_event(session, 'interrupted', at=now, last_buffer=last_buffer,
+                                     reason=issue, device=remote_device, warnings=errors[-10:])
+                        try:
+                            from recording_reminders import launch_notification
+                            launch_notification(session, errors[-1], title='Dion: audio capture warning',
+                                                result_name='audio-recovery-warning.json', prominent=True)
+                        except Exception as exc:
+                            errors.append('audio recovery notification: ' + str(exc))
+                        retry_at = now
+                if 'remote' not in streams and now >= retry_at and not (session / 'stop.flag').exists():
+                    attempt += 1
+                    path = session / f'remote-segment-{attempt:03d}.wav'
+                    try:
+                        index = matching_device(p, remote_device)
+                        open_track('remote', index, path, recovering=True)
+                    except (OSError, RuntimeError) as exc:
+                        path.unlink(missing_ok=True)
+                        errors.append(f'Remote recovery: {exc}')
+                        record_event(session, 'retry_failed', at=now, attempt=attempt, error=str(exc))
+                    else:
+                        segments.append(path)
+                        record_event(session, 'reopened', at=now, attempt=attempt, index=index, file=path.name)
+                    retry_at = now + 5
                 if 'microphone' in streams and not streams['microphone'].is_active():
                     try: streams['microphone'].close()
                     except Exception: pass
@@ -306,6 +359,11 @@ def record(args):
                                                'last_observation': last_observation}}
                     state['elapsed_seconds'] = state['seconds']
                     state['audio_health'] = health.snapshot(time.monotonic())
+                    state['remote_capture'] = 'open' if 'remote' in streams else 'reconnecting'
+                    new_offsets = {path: offset for path, offset in segment_offsets.items() if path not in logged_offsets}
+                for path, offset in new_offsets.items():
+                    record_event(session, 'segment_started', file=path.name, offset_seconds=offset)
+                    logged_offsets.add(path)
                 for label, metrics in state['audio_health'].items():
                     issue = metrics['state']
                     if issue in ('no_data', 'stalled', 'duration_gap') and (label, issue) not in health_notified:
@@ -326,12 +384,17 @@ def record(args):
         for wav in files.values():
             wav.close()
         files.clear()
+        if segments:
+            assembly_attempted = True
+            capture_gaps = assemble_remote(session, [(path, segment_offsets.get(path)) for path in segments])
+            record_event(session, 'assembled', gaps=capture_gaps)
         if reminders is not None:
             reminders.close()
         elapsed = time.monotonic() - start_time
         with lock:
             final_health = health.snapshot(time.monotonic())
         report = inspect_wavs(session, elapsed, final_health)
+        report_capture_gaps(report, capture_gaps, final_health.get('remote'))
         report['microphone'] = 'unavailable' if mic_warning else ('disabled' if args.no_mic else 'requested')
         report['journal'] = inspect_journal(session, CONFIG.get('journal_root', auto_journals.DEFAULT_ROOT), binding, time.time() - time.monotonic())
         report['journal_issue'] = metadata.get('journal_issue')
@@ -369,8 +432,12 @@ def record(args):
             try: wav.close()
             except Exception: pass
         try:
-            report = inspect_wavs(session, time.monotonic() - start_time, health.snapshot(time.monotonic()))
+            if segments and not assembly_attempted:
+                capture_gaps = assemble_remote(session, [(path, segment_offsets.get(path)) for path in segments])
+            final_health = health.snapshot(time.monotonic())
+            report = inspect_wavs(session, time.monotonic() - start_time, final_health)
             report.update(recording_error=str(exc), journal=journal_diagnostic(locals().get('binding')))
+            report_capture_gaps(report, capture_gaps, final_health.get('remote'))
             write_json(session / 'recording-report.json', report)
             save_recording_summary(session, report)
         except Exception:
@@ -530,6 +597,8 @@ def evidence_call(prompt, payload, schema):
         'think': False,
         'options': {'temperature': 0.6, 'seed': 42, 'num_ctx': 32768, 'num_predict': 2500 if checking else 12000},
         'keep_alive': '15m'}, timeout=7200)
+    from token_usage import observe_ollama
+    observe_ollama(result)
     if result.get('done_reason') != 'stop':
         raise RuntimeError('Local minutes incomplete; transcript and checkpoints retained.')
     return json.loads(result.get('message', {}).get('content', ''))
@@ -549,13 +618,24 @@ def minutes(text):
 
 def create_minutes_handoff(transcript, note, title, created, session, provider):
     from minutes_handoff import prepare, finalize
+    import token_usage
     handoff, data = prepare(transcript, note, title, created, session, provider)
     if provider == 'local':
-        body = minutes(Path(transcript).read_text('utf-8'))
+        calls = []
+        marker = token_usage.ollama_calls.set(calls)
+        completed = False
+        try:
+            body = minutes(Path(transcript).read_text('utf-8'))
+            completed = True
+        finally:
+            token_usage.ollama_calls.reset(marker)
+            usage_path = token_usage.save(session, token_usage.ollama_report(
+                calls, CONFIG['minutes_model'], completed))
         draft = Path(session) / 'minutes-local-draft.md'
         draft.write_text(body, 'utf-8')
         from meeting_links import link_note
         data = finalize(handoff, draft, link_note)
+        data['token_usage'] = usage_path
     data['handoff'] = str(handoff)
     return data
 
@@ -593,6 +673,10 @@ def redact_transcript_text(text, terms):
 def process(args):
     from faster_whisper import WhisperModel
     os.environ.update(HF_HUB_OFFLINE='1', HF_HUB_DISABLE_TELEMETRY='1', TRANSFORMERS_OFFLINE='1')
+    partial = getattr(args, 'allow_partial', False)
+    if partial and args.file:
+        raise ValueError('--allow-partial requires --session.')
+    partial_notice = ''
     if args.file:
         source = Path(args.file).resolve()
         if not source.is_file(): raise RuntimeError('Recording file not found.')
@@ -608,9 +692,29 @@ def process(args):
     else:
         session = Path(args.session).resolve()
         st = json.loads((session / 'status.json').read_text('utf-8'))
-        if st.get('state') != 'stopped': raise RuntimeError('Session must be stopped cleanly before processing.')
+        if st.get('state') != 'stopped' or partial:
+            if not partial:
+                raise RuntimeError('Session must be stopped cleanly before processing. Use --allow-partial for a finalized failed session.')
+            if ACTIVE.is_file():
+                current = json.loads(ACTIVE.read_text('utf-8'))
+                if Path(current['session']).resolve() == session and alive(current['pid']):
+                    raise RuntimeError('Recorder is still running.')
+            if st.get('state') not in ('stopped', 'error'):
+                raise RuntimeError('Partial processing requires a finalized recording status.')
         meta = json.loads((session / 'meta.json').read_text('utf-8'))
         tracks = [(label, session / name) for label, name in [('Собеседники', 'remote.wav'), ('Я', 'microphone.wav')] if (session / name).exists()]
+        if partial:
+            from recording_health import readable_wavs
+            available = readable_wavs(tracks)
+            tracks = [(label, path) for label, path, _ in available]
+            if not tracks:
+                raise RuntimeError('No readable, nonempty WAV tracks.')
+            partial_notice = 'Запись могла сохраниться частично. Доступные дорожки: ' + ', '.join(
+                f'{label} — {duration:.1f} с' for label, _, duration in available) + '.'
+        elif (st.get('recording_report') or {}).get('capture_gaps'):
+            partial_notice = 'В записи системного звука есть разрывы. Таймкоды после разрывов сохранены.'
+        elif (st.get('recording_report') or {}).get('complete_remote') is False:
+            partial_notice = 'Системный звук сохранился не полностью. Проверьте отчёт о записи.'
     if args.speaker_mode == 'browser' and not args.file:
         from auto_journals import prepare_journal
         selection = prepare_journal(session, root=CONFIG.get('journal_root', auto_journals.DEFAULT_ROOT), choice=args.meeting_journal)
@@ -622,7 +726,7 @@ def process(args):
     if use_diarization:
         from diarization import run_worker
         remote_source = source if args.file else session / 'remote.wav'
-        if remote_source.exists():
+        if any(path == remote_source for _, path in tracks):
             print('Separating voices locally.', flush=True)
             turns = run_worker(remote_source, session, CONFIG, args.num_speakers or -1)
     engine=CONFIG.get('speech_engine','whisper')
@@ -631,25 +735,37 @@ def process(args):
         rows=transcribe_tracks(tracks,session,CONFIG)
     elif engine == 'whisper':
         if not (model_path() / 'model.bin').exists(): raise RuntimeError('Speech model not ready. Run setup-models.')
+        import whisper_checkpoint
+        options = dict(language='ru', vad_filter=True, beam_size=5,
+                       condition_on_previous_text=CONFIG.get('speech_condition_on_previous_text', True),
+                       word_timestamps=True)
+        model_file = model_path() / 'model.bin'
+        checkpoint = session / 'transcript.partial.json'
+        if args.resume and Path(args.resume).resolve() != session:
+            raise ValueError('--resume must refer to the selected session.')
+        signature = whisper_checkpoint.identity(tracks, {
+            'model': [str(model_file.resolve()), model_file.stat().st_size, model_file.stat().st_mtime_ns],
+            'options': options, 'device': 'cpu', 'compute_type': 'int8'
+        })
+        legacy = bool(args.file) and not (session / 'speech-engine.json').exists()
+        rows = whisper_checkpoint.load(checkpoint, signature, tracks, allow_legacy=legacy) if args.resume else []
         model = WhisperModel(str(model_path()), device='cpu', compute_type='int8', cpu_threads=6, local_files_only=True)
-        rows = []
-        if args.resume:
-            saved_meta = json.loads((session / 'meta.json').read_text('utf-8'))
-            if Path(saved_meta['source']).resolve() != source: raise RuntimeError('Resume source mismatch.')
-            candidates = [session / 'transcript.partial.json', session / 'transcript.partial.json.tmp']
-            checkpoint = max((p for p in candidates if p.exists()), key=lambda p: p.stat().st_mtime)
-            rows = json.loads(checkpoint.read_text('utf-8'))
+        def save_progress():
+            write_json(checkpoint, {'schema': 1, 'identity': signature, 'rows': rows})
         for label, source in tracks:
             print('Transcribing locally: ' + label, flush=True)
             resume_at = max((r['end'] for r in rows if r['speaker'] == label), default=0)
-            segments, info = model.transcribe(str(source), language='ru', vad_filter=True, beam_size=5, condition_on_previous_text=CONFIG.get('speech_condition_on_previous_text', True), word_timestamps=True, clip_timestamps=[resume_at] if resume_at else '0')
-            for seg in segments:
+            segments, _ = model.transcribe(str(source), **options, clip_timestamps=[resume_at] if resume_at else '0')
+            for index, seg in enumerate(segments):
                 if seg.words:
                     for word in seg.words:
-                        rows.append({'start': word.start, 'end': word.end, 'speaker': label, 'text': word.word.strip()})
-                else:
+                        if word.end > resume_at:
+                            rows.append({'start': word.start, 'end': word.end, 'speaker': label, 'text': word.word.strip()})
+                elif seg.end > resume_at:
                     rows.append({'start': seg.start, 'end': seg.end, 'speaker': label, 'text': seg.text.strip()})
-                write_json(session / 'transcript.partial.json', sorted(rows, key=lambda r: r['start']))
+                if index % 10 == 0:
+                    save_progress()
+            save_progress()
         del model
     else:
         raise RuntimeError('Unsupported speech engine: '+str(engine))
@@ -672,6 +788,8 @@ def process(args):
     markdown_text = '\n'.join(f"[{timestamp(r['start'])}] **{r['speaker']}**: {r['text'].replace('***', r'\*\*\*')}" for r in rows)
     from transcript_links import anchor_transcript
     markdown_text = anchor_transcript(markdown_text).rstrip()
+    if partial_notice:
+        markdown_text = '> **Полнота записи.** ' + partial_notice + '\n\n' + markdown_text
     (session / 'transcript.md').write_text('# Стенограмма\n\n' + markdown_text, 'utf-8')
     slug = session.name
     note_dir = Path(CONFIG['notes']); note_dir.mkdir(parents=True, exist_ok=True)
@@ -759,6 +877,7 @@ def main():
         sp.add_argument('--title', default='Встреча Dion'); sp.add_argument('--session')
         sp.add_argument('--meeting-journal')
     sp = sub.add_parser('process'); group = sp.add_mutually_exclusive_group(required=True)
+    sp.add_argument('--allow-partial', action='store_true')
     sp.add_argument('--minutes-provider', choices=['codex','local'], default=CONFIG.get('minutes_provider','codex')); sp.add_argument('--minutes-model')
     sp.add_argument('--meeting-journal'); sp.add_argument('--speaker-mode', choices=['browser','voice'], default='browser'); sp.add_argument('--no-diarization', action='store_true'); sp.add_argument('--num-speakers', type=int); sp.add_argument('--resume'); group.add_argument('--session'); group.add_argument('--file'); sp.add_argument('--title', default='Встреча Dion')
     sp = sub.add_parser('summarize')
@@ -766,6 +885,8 @@ def main():
     sp.add_argument('--minutes-provider', choices=['codex','local'], default=CONFIG.get('minutes_provider','codex')); sp.add_argument('--minutes-model')
     sp = sub.add_parser('finalize-minutes')
     sp.add_argument('--handoff', required=True); sp.add_argument('--draft', required=True)
+    sp.add_argument('--codex-usage', help='JSONL from a dedicated codex exec --json run')
+    sp.add_argument('--codex-model', help='Model used by that run, if known')
     for name in ['devices', 'status', 'stop', 'doctor', 'setup-models']: sub.add_parser(name)
     sp = sub.add_parser('self-test'); sp.add_argument('--audio')
     args = p.parse_args()
@@ -785,7 +906,8 @@ def main():
     elif args.command == 'finalize-minutes':
         from minutes_handoff import finalize
         from meeting_links import link_note
-        output(finalize(args.handoff, args.draft, link_note))
+        output(finalize(args.handoff, args.draft, link_note,
+                        codex_usage=args.codex_usage, codex_model=args.codex_model))
 
 
 if __name__ == '__main__':

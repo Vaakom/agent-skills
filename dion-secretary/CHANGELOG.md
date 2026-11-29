@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.4.0 - 2026-11-29
+
+- Retry interrupted remote loopback capture on the original matching endpoint and preserve segment timing and coverage gaps.
+- Allow explicit partial processing of finalized sessions with readable WAV tracks and preserve the completeness notice.
+- Validate Whisper checkpoint identity and select the newest valid snapshot while batching progress writes.
+- Flag missing or unresolved decision and task references in Codex minutes.
+- Save minutes-stage model token counts when available.
+
 ## 2.3.0 - 2026-11-19
 
 - Diagnose installed manifest versus fresh observed extension/host versions without treating files as proof of activation.
