@@ -7,11 +7,25 @@
 | [Dion Secretary](dion-secretary/SKILL.md) | Записывает встречи, расшифровывает локально, готовит протокол с ассистентом или локальной моделью | Windows, Python 3.12+, аудиоустройства; для записи Dion Speaker Helper |
 | [MESH Homework](mesh-homework/SKILL.md) | Собирает задания МЭШ за неделю и сохраняет Markdown | Браузерный инструмент, доступ к дневнику, Python; Windows для необязательного хранилища паролей |
 | [mos-meter-readings](mos-meter-readings/SKILL.md) | Получает и передаёт показания счётчиков воды и электричества на mos.ru | Codex, подключённый Microsoft Edge или Google Chrome, авторизованный сеанс |
-| [Screen Photos to Markdown](screen-photos-to-markdown/SKILL.md) | Склеивает длинные документы из отдельных фотографий экрана или из видео со скроллингом | Агент с поддержкой анализа изображений; Obsidian с Excalidraw для просмотра схем |
+| [Screen Photos to Markdown / Фото и видео экрана в Markdown](#screen-photos-and-scrolling-video-to-markdown--фото-и-видео-экрана-в-markdown) | Склеивает длинные документы из отдельных фотографий экрана или из видео со скроллингом | Агент с поддержкой анализа изображений; Obsidian с Excalidraw для просмотра схем |
 | [YouTube Library](youtube-library/SKILL.md) | Импортирует свои плейлисты и лайки через YouTube API или Takeout | Python 3.12+; Windows для OAuth/DPAPI; Ollama для локальной классификации |
 | [Local Permissions](local-permissions/SKILL.md) | Выполняет уже разрешённые локальные операции через фиксированные submit.py и run.py | Существующая Windows-инсталляция products/local-permissions и её правила; код запускателя в репозиторий не входит |
 
 ## Установка
+
+### Screen Photos and Scrolling Video to Markdown / Фото и видео экрана в Markdown
+
+[screen-photos-to-markdown](screen-photos-to-markdown/SKILL.md)
+
+Reconstruct long documents in Markdown from individual photos of a computer screen or videos of the document being scrolled. The skill uses local frame extraction for video and OCR when available. It combines overlapping content, preserves colored tables, and redraws diagrams as editable Excalidraw objects for Obsidian.
+
+Скилл склеивает длинные документы из отдельных фотографий экрана или из видео со скроллингом. Кадры извлекаются локально. Цветные таблицы переносятся в Markdown, а схемы перерисовываются в редактируемом формате Excalidraw для Obsidian.
+
+Install for Codex / Установка для Codex
+
+```sh
+npx skills add Vaakom/agent-skills --skill screen-photos-to-markdown --agent codex --yes --copy
+```
 
 ### Как записать встречу в DION на Windows и получить протокол
 

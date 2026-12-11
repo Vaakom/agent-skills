@@ -1,6 +1,6 @@
 ---
 name: screen-photos-to-markdown
-description: 'Склеивает длинные документы из отдельных фотографий экрана или из видео со скроллингом'
+description: 'Склеивает длинные документы из отдельных фотографий экрана или из видео со скроллингом. Reconstructs long documents in Markdown from individual photos of a screen or videos of the document being scrolled.'
 ---
 
 # Документы с фотографий и видео экрана в Markdown
