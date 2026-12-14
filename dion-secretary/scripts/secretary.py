@@ -514,9 +514,9 @@ def model_path():
 
 
 def setup_models():
-    if CONFIG.get('speech_engine','whisper') == 'gigaam-v3':
+    if CONFIG.get('speech_engine','whisper') == 'gigaam-v4':
         if not speech_ready():raise RuntimeError('GigaAM local installation is incomplete; see references/setup.md and the bundled GigaAM setup/check scripts')
-        output({'speech_engine':'gigaam-v3','speech_model_ready':True,'downloads_attempted':False})
+        output({'speech_engine':'gigaam-v4','speech_model_ready':True,'downloads_attempted':False})
         return
     if (model_path() / 'model.bin').exists():
         print('Speech model already present', flush=True)
@@ -730,7 +730,7 @@ def process(args):
             print('Separating voices locally.', flush=True)
             turns = run_worker(remote_source, session, CONFIG, args.num_speakers or -1)
     engine=CONFIG.get('speech_engine','whisper')
-    if engine == 'gigaam-v3':
+    if engine == 'gigaam-v4':
         from gigaam_adapter import transcribe_tracks
         rows=transcribe_tracks(tracks,session,CONFIG)
     elif engine == 'whisper':
@@ -803,10 +803,10 @@ def process(args):
 
 
 def speech_ready():
-    if CONFIG.get('speech_engine','whisper') == 'gigaam-v3':
-        cfg=CONFIG['gigaam']; folder=Path(cfg['model_root'])/'huggingface-e2e-rnnt'
+    if CONFIG.get('speech_engine','whisper') == 'gigaam-v4':
+        cfg=CONFIG['gigaam']; folder=Path(cfg['model_root'])
         worker=Path(cfg.get('worker') or Path(__file__).with_name('gigaam_worker.py'))
-        return Path(cfg['python']).is_file() and worker.is_file() and all((folder/name).is_file() for name in ['config.json','tokenizer.model','pytorch_model.bin','provenance.json'])
+        return Path(cfg['python']).is_file() and worker.is_file() and all((folder/name).is_file() for name in ['v4_rnnt.ckpt','v4_rnnt_raw_tokenizer.model','v4_rnnt_e2e_tokenizer.model'])
     return (model_path()/'model.bin').is_file()
 
 
@@ -837,7 +837,7 @@ def self_test(args):
         from faster_whisper import WhisperModel
         os.environ.update(HF_HUB_OFFLINE='1', HF_HUB_DISABLE_TELEMETRY='1', TRANSFORMERS_OFFLINE='1')
         started = time.monotonic()
-        if CONFIG.get('speech_engine','whisper') == 'gigaam-v3':
+        if CONFIG.get('speech_engine','whisper') == 'gigaam-v4':
             from gigaam_adapter import transcribe_tracks
             test_session=ROOT/('selftest-gigaam-'+str(time.time_ns()))
             recognized=' '.join(r['text'] for r in transcribe_tracks([('test',Path(args.audio))],test_session,CONFIG))

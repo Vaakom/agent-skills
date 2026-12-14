@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.5.0 - 2026-12-01
+
+- Upgrade the Dion speech engine to official GigaAM-v4 RNNT and use the `e2e` decoding head with word timestamps.
+- Keep v4 assets separate from v3, preserve offline recognition, and pin the official source revision.
+- Validation: GigaAM 1.0.0 installed without changing Torch 2.10.0+cpu; official v4 checkpoint checksum passed; synthetic offline worker check and skill-health static audit passed. Real-speech accuracy was not evaluated.
+
 ## 2.4.0 - 2026-11-29
 
 - Retry interrupted remote loopback capture on the original matching endpoint and preserve segment timing and coverage gaps.

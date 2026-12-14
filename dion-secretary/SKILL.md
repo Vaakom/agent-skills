@@ -2,7 +2,7 @@
 name: dion-secretary
 description: Record Dion meetings on Windows, transcribe locally and prepare Russian minutes with Codex by default or a local model on explicit request. Use for recording, stopping and processing Dion meeting recordings.
 metadata:
-  version: "2.4.0"
+  version: "2.5.0"
 ---
 
 # Dion secretary
@@ -72,7 +72,7 @@ New notes link to the latest earlier note with the exact same meeting title. Sim
 
 ## Checks and maintenance
 
-`doctor` checks audio devices, speech assets, journals and recording independently; it queries local Ollama only for local minutes and never starts it. Local Ollama must use `http://127.0.0.1:11435`. `setup-models` explicitly downloads configured Whisper/Ollama models; GigaAM uses the bundled `scripts/gigaam_worker.py` and `scripts/gigaam_loader.py`, with an external environment and model directory. `scripts/setup_gigaam.py` explicitly installs model assets; `scripts/verify_gigaam.py` checks the worker offline using synthetic silence. See [setup.md](references/setup.md). `self-test --audio SYNTHETIC_WAV` runs synthetic speech and local-summary checks; without audio it checks only local summary generation. Never record a live meeting to test setup.
+`doctor` checks audio devices, speech assets, journals and recording independently; it queries local Ollama only for local minutes and never starts it. Local Ollama must use `http://127.0.0.1:11435`. `setup-models` explicitly downloads configured Whisper/Ollama models; GigaAM-v4 RNNT uses the bundled `scripts/gigaam_worker.py` and `scripts/gigaam_loader.py`, with an external environment and model directory. `scripts/setup_gigaam.py` explicitly installs model assets; `scripts/verify_gigaam.py` checks the worker offline using synthetic silence. See [setup.md](references/setup.md). `self-test --audio SYNTHETIC_WAV` runs synthetic speech and local-summary checks; without audio it checks only local summary generation. Never record a live meeting to test setup.
 
 Install the pinned `scripts/requirements.txt` into an external environment. PyAV 16.1.0 is pinned because newer incompatible versions previously broke decoding. No remote summary fallback or unrelated networking/VPN/audio/security changes.
 
@@ -89,6 +89,10 @@ Review [WORKFLOW.md](WORKFLOW.md) whenever this skill changes. Update affected s
 ## Recording health (2.2)
 
 Status preserves seconds as worker elapsed time and adds elapsed_seconds and per-track audio_health (written frames, audio_seconds, expected duration and last-buffer age). No buffers for five seconds or a substantial duration gap requests one persistent warning per track/problem; silence containing PCM frames is healthy data. Warnings do not stop remote capture. After closing WAVs, recording-report.json checks actual headers and reports missing/short/unreadable tracks, microphone mode and journal binding. For a bound journal the report estimates observed intervals between adjacent samples at most 1.5 seconds apart, separately counting named-indicator intervals. Long gaps are never filled; this is not proof of identities. Unbound coverage stays unknown. doctor checks independent components without starting Ollama; local model checks are not required for Codex minutes.
+
+## GigaAM-v4 (2.5)
+
+GigaAM-v4 RNNT returns two decoding heads. Use the `e2e` head for Dion transcripts and word timestamps. Keep model assets separate from v3; transcription remains offline and does not fall back to another engine.
 
 ## Versions and user-facing recording result (2.3)
 

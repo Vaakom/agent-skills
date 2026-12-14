@@ -51,7 +51,7 @@ def main():
         assert isinstance(rows, list)
         for row in rows:
             assert {'start', 'end', 'speaker', 'text'} <= row.keys()
-    print('PASS: synthetic WAV decoded; offline GigaAM worker completed with verified model hashes/state.')
+    print('PASS: synthetic WAV decoded; offline GigaAM-v4 worker completed.')
 
 
 if __name__ == '__main__':

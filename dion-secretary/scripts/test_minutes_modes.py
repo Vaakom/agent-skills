@@ -121,7 +121,7 @@ class Modes(unittest.TestCase):
             speaker_mode='browser',no_diarization=False,num_speakers=None,
             meeting_journal=None,minutes_provider=provider)
         rows=[{'start':1.,'end':2.,'speaker':'? Анна','text':'Проверю документ.'}]
-        with patch.dict(secretary.CONFIG,notes=str(notes),speech_engine='gigaam-v3'),patch.object(secretary,'SESSIONS',sessions),patch.object(gigaam_adapter,'transcribe_tracks',return_value=rows),patch.object(speaker_names,'apply_names',side_effect=lambda rows,session:rows),patch.object(secretary,'minutes',minutes_mock),patch.object(secretary,'output') as output:
+        with patch.dict(secretary.CONFIG,notes=str(notes),speech_engine='gigaam-v4'),patch.object(secretary,'SESSIONS',sessions),patch.object(gigaam_adapter,'transcribe_tracks',return_value=rows),patch.object(speaker_names,'apply_names',side_effect=lambda rows,session:rows),patch.object(secretary,'minutes',minutes_mock),patch.object(secretary,'output') as output:
             try:
                 secretary.process(args)
             except RuntimeError:

@@ -18,7 +18,8 @@ for track in job['tracks']:
     for i,chunk in enumerate(track['chunks']):
         key=chunk['cache_key']
         if key not in saved:
-            result=model.transcribe(chunk['file'],word_timestamps=True)
+            heads=model.transcribe(chunk['file'],word_timestamps=True)
+            result=heads['e2e']
             saved[key]={'text':result.text,'words':[{'start':w.start,'end':w.end,'text':w.text} for w in (result.words or [])]}
             tmp=cachepath.with_suffix('.tmp');tmp.write_text(json.dumps(saved,ensure_ascii=False,indent=2),'utf-8');tmp.replace(cachepath)
         result=saved[key]
@@ -26,7 +27,7 @@ for track in job['tracks']:
             rows.append({'start':chunk['start']+w['start'],'end':chunk['start']+w['end'],'speaker':track['label'],'text':w['text']})
         if result['text'] and not result['words']:
             rows.append({'start':chunk['start'],'end':chunk['end'],'speaker':track['label'],'text':result['text']})
-        print(json.dumps({'engine':'gigaam-v3','track':track['label'],'chunk':i+1,'total':len(track['chunks'])},ensure_ascii=False),flush=True)
+        print(json.dumps({'engine':'gigaam-v4','track':track['label'],'chunk':i+1,'total':len(track['chunks'])},ensure_ascii=False),flush=True)
 rows.sort(key=lambda r:r['start'])
 Path(job['output']).write_text(json.dumps(rows,ensure_ascii=False,indent=2),'utf-8')
-print(json.dumps({'state':'complete','engine':'gigaam-v3','words':len(rows),'offline':True}),flush=True)
+print(json.dumps({'state':'complete','engine':'gigaam-v4','model':'v4_rnnt','words':len(rows),'offline':True}),flush=True)

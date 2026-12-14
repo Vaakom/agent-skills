@@ -1,4 +1,4 @@
-"""Explicitly download and verify GigaAM-v3 model assets in the chosen directory."""
+"""Explicitly download and verify GigaAM-v4 model assets in the chosen directory."""
 import argparse
 import os
 from pathlib import Path
@@ -18,7 +18,7 @@ def main():
         os.environ[name] = str(cache / suffix)
     from gigaam_loader import load
     load(args.model_root, offline=False)
-    print('GigaAM-v3 assets downloaded, hash-checked and strictly loaded.')
+    print('GigaAM-v4 assets downloaded and loaded through the official checksum-verified loader.')
 
 
 if __name__ == '__main__':

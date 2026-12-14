@@ -41,11 +41,9 @@ class BundleTests(unittest.TestCase):
             work = Path(folder)
             python = work / 'python.exe'
             python.touch()
-            model = work / 'huggingface-e2e-rnnt'
-            model.mkdir()
-            for name in ('config.json', 'tokenizer.model', 'pytorch_model.bin', 'provenance.json'):
-                (model / name).touch()
-            config = {'speech_engine': 'gigaam-v3', 'gigaam': {'python': str(python), 'model_root': str(work)}}
+            for name in ('v4_rnnt.ckpt', 'v4_rnnt_raw_tokenizer.model', 'v4_rnnt_e2e_tokenizer.model'):
+                (work / name).touch()
+            config = {'speech_engine': 'gigaam-v4', 'gigaam': {'python': str(python), 'model_root': str(work)}}
             with patch.object(secretary, 'CONFIG', config):
                 self.assertTrue(secretary.speech_ready())
                 config['gigaam']['worker'] = str(work / 'missing-custom-worker.py')
@@ -61,8 +59,8 @@ class BundleTests(unittest.TestCase):
             job_path = work / 'job.json'
             job_path.write_text(json.dumps(job), 'utf-8')
             model = Mock()
-            model.transcribe.return_value = SimpleNamespace(text='Synthetic', words=[
-                SimpleNamespace(start=.1, end=.2, text='Synthetic')])
+            model.transcribe.return_value = {'e2e': SimpleNamespace(text='Synthetic', words=[
+                SimpleNamespace(start=.1, end=.2, text='Synthetic')])}
             loader = ModuleType('gigaam_loader')
             loader.load = Mock(return_value=model)
             torch = ModuleType('torch')
