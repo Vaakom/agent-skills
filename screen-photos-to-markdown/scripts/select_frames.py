@@ -77,6 +77,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("video", type=Path)
     parser.add_argument("--ffmpeg", default="ffmpeg")
+    parser.add_argument("--name", help="Single folder name next to the video")
     parser.add_argument("--region", type=crop_region, default=(0.10, 0.20, 0.60, 0.58))
     parser.add_argument("--threshold", type=float, default=3.0)
     args = parser.parse_args()
@@ -99,7 +100,11 @@ def main():
     if not selected:
         selected[0] = "review"
 
-    output = video.with_name(video.stem + "-кадры")
+    if args.name and (args.name in ('.','..') or Path(args.name).name!=args.name or any(c in args.name for c in '/\\:')):
+        parser.error("Use a single folder name")
+    output = video.with_name(args.name or video.stem + "-кадры")
+    if output.resolve().parent!=video.parent:
+        parser.error("Output must stay next to the video")
     output.mkdir(exist_ok=True)
     if (output / "frames.csv").exists() or any(output.glob("frame-*.jpg")):
         parser.error(f"previous extraction exists in {output}")
