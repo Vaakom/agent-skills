@@ -9,6 +9,7 @@
 | [mos-meter-readings](mos-meter-readings/SKILL.md) | Получает и передаёт показания счётчиков воды и электричества на mos.ru | Codex, подключённый Microsoft Edge или Google Chrome, авторизованный сеанс |
 | [Screen Photos to Markdown / Фото и видео экрана в Markdown](#screen-photos-and-scrolling-video-to-markdown--фото-и-видео-экрана-в-markdown) | Склеивает длинные документы из отдельных фотографий экрана или из видео со скроллингом | Агент с поддержкой анализа изображений; Obsidian с Excalidraw для просмотра схем |
 | [YouTube Library](youtube-library/SKILL.md) | Импортирует свои плейлисты и лайки через YouTube API или Takeout | Python 3.12+; Windows для OAuth/DPAPI; Ollama для локальной классификации |
+| [Яндекс Книги](yandex-books/SKILL.md) | Ищет книги, сверяет серии, подбирает рекомендации и экспортирует историю чтения в Obsidian | Windows, Python 3.12, [локальная сборка клиента](yandex-books/references/security.md) |
 | [Local Permissions](local-permissions/SKILL.md) | Выполняет уже разрешённые локальные операции через фиксированные submit.py и run.py | Существующая Windows-инсталляция products/local-permissions и её правила; код запускателя в репозиторий не входит |
 
 ## Установка

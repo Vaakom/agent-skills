@@ -11,6 +11,23 @@
 !/youtube-library/
 !/local-permissions/
 !/screen-photos-to-markdown/
+!/yandex-books/
+/yandex-books/**
+!/yandex-books/SKILL.md
+!/yandex-books/login.cmd
+!/yandex-books/requirements.txt
+!/yandex-books/agents/
+!/yandex-books/agents/openai.yaml
+!/yandex-books/references/
+!/yandex-books/references/commands.md
+!/yandex-books/references/security.md
+!/yandex-books/scripts/
+!/yandex-books/scripts/books.py
+!/yandex-books/scripts/catalog.py
+!/yandex-books/scripts/library.py
+!/yandex-books/scripts/secure.py
+!/yandex-books/tests/
+!/yandex-books/tests/check.py
 !/openspec/
 
 # Machine configuration and historical local instructions.
