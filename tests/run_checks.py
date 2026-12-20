@@ -22,7 +22,7 @@ def main():
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
     sys.dont_write_bytecode = True
-    for folder in ('dion-secretary/scripts', 'youtube-library/scripts', 'mesh-homework/scripts', 'tests'):
+    for folder in ('dion-secretary/scripts', 'youtube-library/scripts', 'youtube-transcript/scripts', 'mesh-homework/scripts', 'tests'):
         sys.path.insert(0, str(ROOT / folder))
     # Tests replace each inference call; the stub keeps the suite dependency-free.
     asr = types.ModuleType('faster_whisper')
@@ -51,7 +51,7 @@ def main():
         loader = unittest.TestLoader()
         for name in ('test_diarization', 'test_evidence_minutes', 'test_meeting_links',
                      'test_recording_reminders', 'test_recording_start', 'test_minutes_modes', 'test_transcript_links', 'test_youtube_library',
-                     'test_classifier_runtime',
+                      'test_classifier_runtime', 'test_yt_transcript',
                      'test_portability', 'test_homework', 'test_gigaam_bundle', 'test_recovery_processing'):
             suite.addTests(loader.loadTestsFromModule(importlib.import_module(name)))
         # This legacy integration check exposes a callable rather than unittest cases.

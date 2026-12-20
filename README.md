@@ -4,6 +4,8 @@
 
 | Скилл | Что делает | Требования |
 |---|---|---|
+| [YouTube Transcript](youtube-transcript/SKILL.md) | Выбирает выступления по таймкодам или названиям и сохраняет русскую стенограмму | Python, yt-dlp, PyAV и локальная конфигурация GigaAM из Dion |
+| [Brainstorm](brainstorm/SKILL.md) | Сохраняет результаты проектных обсуждений и помогает продолжить их с открытого вопроса | Markdown, доступ к хранилищу |
 | [Dion Secretary](dion-secretary/SKILL.md) | Записывает встречи, расшифровывает локально, готовит протокол с ассистентом или локальной моделью | Windows, Python 3.12+, аудиоустройства; для записи Dion Speaker Helper |
 | [MESH Homework](mesh-homework/SKILL.md) | Собирает задания МЭШ за неделю и сохраняет Markdown | Браузерный инструмент, доступ к дневнику, Python; Windows для необязательного хранилища паролей |
 | [mos-meter-readings](mos-meter-readings/SKILL.md) | Получает и передаёт показания счётчиков воды и электричества на mos.ru | Codex, подключённый Microsoft Edge или Google Chrome, авторизованный сеанс |

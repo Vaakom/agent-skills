@@ -1,0 +1,4 @@
+interface:
+  display_name: "Стенограмма YouTube"
+  short_description: "Распознавание выступлений по теме и таймкодам"
+  default_prompt: "Используй $youtube-transcript для расшифровки выбранных фрагментов YouTube."
