@@ -7,7 +7,7 @@
 | [YouTube Transcript](youtube-transcript/SKILL.md) | Выбирает выступления по таймкодам или названиям и сохраняет русскую стенограмму | Python, yt-dlp, PyAV и локальная конфигурация GigaAM из Dion |
 | [Brainstorm](brainstorm/SKILL.md) | Сохраняет результаты проектных обсуждений и помогает продолжить их с открытого вопроса | Markdown, доступ к хранилищу |
 | [Dion Secretary](dion-secretary/SKILL.md) | Записывает встречи, расшифровывает локально, готовит протокол с ассистентом или локальной моделью | Windows, Python 3.12+, аудиоустройства; для записи Dion Speaker Helper |
-| [MESH Homework](mesh-homework/SKILL.md) | Собирает задания МЭШ за неделю и сохраняет Markdown | Браузерный инструмент, доступ к дневнику, Python; Windows для необязательного хранилища паролей |
+| [Домашние задания МЭШ](mesh-homework/README.md) | Собирает задания за неделю в [таблицу Markdown](mesh-homework/examples/week.md) | Агент с доступом к браузеру, родительская сессия МЭШ, Python 3 |
 | [mos-meter-readings](mos-meter-readings/SKILL.md) | Получает и передаёт показания счётчиков воды и электричества на mos.ru | Codex, подключённый Microsoft Edge или Google Chrome, авторизованный сеанс |
 | [Screen Photos to Markdown / Фото и видео экрана в Markdown](#screen-photos-and-scrolling-video-to-markdown--фото-и-видео-экрана-в-markdown) | Склеивает длинные документы из отдельных фотографий экрана или из видео со скроллингом | Агент с поддержкой анализа изображений; Obsidian с Excalidraw для просмотра схем |
 | [YouTube Library](youtube-library/SKILL.md) | Импортирует свои плейлисты и лайки через YouTube API или Takeout | Python 3.12+; Windows для OAuth/DPAPI; Ollama для локальной классификации |

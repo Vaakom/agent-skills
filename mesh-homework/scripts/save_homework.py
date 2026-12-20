@@ -4,11 +4,25 @@ import datetime as dt
 import json
 from pathlib import Path
 import shutil
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
 
-def cell(value):
-    return str(value).replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;').replace('|', '&#124;').replace('\r', '').replace('\n', '<br>')
+def cell(value, *, legacy=False):
+    text = str(value).replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
+    for symbol in ('|' if legacy else '|[]\\`'):
+        text = text.replace(symbol, f'&#{ord(symbol)};')
+    return text.replace('\r', '').replace('\n', '<br>')
+
+
+def sensitive_link(parsed):
+    sensitive = {'token', 'accesstoken', 'refreshtoken', 'idtoken', 'sig', 'signature',
+                 'key', 'apikey', 'auth', 'authorization', 'password', 'secret', 'code',
+                 'xamzcredential', 'xamzsignature', 'xamzsecuritytoken', 'xgoogsignature'}
+    for field in (parsed.query, parsed.fragment, parsed.fragment.partition('?')[2]):
+        for key, _ in parse_qsl(field, keep_blank_values=True):
+            if key.lower().replace('-', '').replace('_', '') in sensitive:
+                return True
+    return False
 
 
 def save(data, folder):
@@ -37,10 +51,13 @@ def save(data, folder):
             title, url = item['title'], item.get('url', '')
             if url:
                 parsed = urlsplit(url)
-                if parsed.scheme not in ('https', 'http') or not parsed.netloc:
+                if parsed.scheme not in ('https', 'http') or not parsed.hostname:
                     raise ValueError('Material links must be HTTP(S) URLs')
+                if parsed.username is not None or sensitive_link(parsed):
+                    materials.append(cell(title))
+                    continue
                 url = url.replace(' ', '%20').replace('<', '%3C').replace('>', '%3E').replace('|', '%7C').replace('\n', '').replace('\r', '')
-                label = cell(title).replace('[', '&#91;').replace(']', '&#93;')
+                label = cell(title)
                 materials.append('[' + label + '](<' + url + '>)')
             else:
                 materials.append(cell(title))
@@ -49,7 +66,9 @@ def save(data, folder):
     marker = '<!-- mesh-homework:complete=' + str(complete).lower() + ' -->'
     lines = ['# Домашние задания', '', marker, '', '**Ребёнок:** ' + cell(child), '**Период сдачи:** ' + str(start) + ' — ' + str(end), '**Собрано:** ' + dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds'), '**Источник:** https://school.mos.ru/diary/homeworks/homeworks', '**Проверено дней:** ' + str(len(checked)) + '/7', '**Заданий:** ' + str(len(rows)), '']
     if not complete:
-        lines += ['> НЕПОЛНЫЙ ОТЧЁТ. Не проверены даты: ' + ', '.join(map(str, sorted(days - checked))), '']
+        missing = ', '.join(map(str, sorted(days - checked)))
+        reason = 'Не проверены даты: ' + missing if missing else 'Все даты просмотрены, но полноту заданий подтвердить не удалось.'
+        lines += ['> НЕПОЛНЫЙ ОТЧЁТ. ' + reason, '']
     lines += ['| Дата сдачи | Предмет | Задание | Статус | Материалы |', '|---|---|---|---|---|']
     lines += [row[2] for row in sorted(rows, key=lambda r: (r[0], r[1]))]
     if not rows:
@@ -58,10 +77,19 @@ def save(data, folder):
     folder.mkdir(parents=True, exist_ok=True)
     name = 'Homework_' + str(start) + '_' + str(end)
     target = folder / (name + '.md')
-    if target.exists() and '**Ребёнок:** ' + cell(child) + '\n' not in target.read_text('utf-8'):
-        raise ValueError('This folder already contains a report for another child; select a separate folder')
+    child_headers = {'**Ребёнок:** ' + cell(child, legacy=old) for old in (True, False)}
+
+    def check_child(path):
+        if not path.exists():
+            return
+        header = path.read_text('utf-8').splitlines()
+        if len(header) < 5 or header[4] not in child_headers:
+            raise ValueError('This folder already contains a report for another child; select a separate folder')
+
+    check_child(target)
     if target.exists() and not complete and '<!-- mesh-homework:complete=true -->' in target.read_text('utf-8'):
         target = folder / (name + '_partial.md')
+        check_child(target)
     if target.exists():
         stamp = dt.datetime.now().strftime('%Y%m%d-%H%M%S-%f')
         shutil.copy2(target, target.with_name(target.name + '.' + stamp + '.bak'))

@@ -14,6 +14,17 @@
 !/brainstorm/agents/openai.yaml
 !/dion-secretary/
 !/mesh-homework/
+/mesh-homework/**
+!/mesh-homework/SKILL.md
+!/mesh-homework/README.md
+!/mesh-homework/CHANGELOG.md
+!/mesh-homework/config.example.json
+!/mesh-homework/scripts/
+!/mesh-homework/scripts/save_homework.py
+!/mesh-homework/scripts/credentials.ps1
+!/mesh-homework/examples/
+!/mesh-homework/examples/week.json
+!/mesh-homework/examples/week.md
 !/youtube-library/
 !/youtube-transcript/
 /youtube-transcript/**
@@ -49,6 +60,7 @@
 # Machine configuration and historical local instructions.
 **/config.json
 **/config.local.json
+**/Homework_*.md
 **/*.local.md
 **/backups/
 **/__pycache__/
