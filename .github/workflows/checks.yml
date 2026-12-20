@@ -10,4 +10,5 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - run: python -m pip install --no-deps -r dion-secretary/scripts/requirements-speech.txt
       - run: python -X utf8 -B tests/run_checks.py

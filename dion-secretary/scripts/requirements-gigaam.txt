@@ -4,3 +4,5 @@ torchaudio==2.10.*
 faster-whisper>=1.2.1,<2
 av==16.1.0
 gigaam @ https://github.com/salute-developers/GigaAM/archive/e9bbf2e773eedd217c6f0d3b89b9728c41332b7d.zip
+
+-r requirements-speech.txt

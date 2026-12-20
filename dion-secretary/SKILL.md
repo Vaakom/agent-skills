@@ -2,7 +2,7 @@
 name: dion-secretary
 description: Record Dion meetings on Windows, transcribe locally and prepare Russian minutes with Codex by default or a local model on explicit request. Use for recording, stopping and processing Dion meeting recordings.
 metadata:
-  version: "2.5.0"
+  version: "2.6.0"
 ---
 
 # Dion secretary
@@ -72,9 +72,9 @@ New notes link to the latest earlier note with the exact same meeting title. Sim
 
 ## Checks and maintenance
 
-`doctor` checks audio devices, speech assets, journals and recording independently; it queries local Ollama only for local minutes and never starts it. Local Ollama must use `http://127.0.0.1:11435`. `setup-models` explicitly downloads configured Whisper/Ollama models; GigaAM-v4 RNNT uses the bundled `scripts/gigaam_worker.py` and `scripts/gigaam_loader.py`, with an external environment and model directory. `scripts/setup_gigaam.py` explicitly installs model assets; `scripts/verify_gigaam.py` checks the worker offline using synthetic silence. See [setup.md](references/setup.md). `self-test --audio SYNTHETIC_WAV` runs synthetic speech and local-summary checks; without audio it checks only local summary generation. Never record a live meeting to test setup.
+`doctor` checks audio devices, speech assets, journals and recording independently; it queries local Ollama only for local minutes and never starts it. Local Ollama must use `http://127.0.0.1:11435`. `setup-models` explicitly downloads configured Whisper/Ollama models; GigaAM-v4 RNNT uses the worker and loader supplied by `vaakom-speech`, with an external environment and model directory. `scripts/setup_gigaam.py` explicitly installs model assets; `scripts/verify_gigaam.py` checks the worker offline using synthetic silence. See [setup.md](references/setup.md). `self-test --audio SYNTHETIC_WAV` runs synthetic speech and local-summary checks; without audio it checks only local summary generation. Never record a live meeting to test setup.
 
-Install the pinned `scripts/requirements.txt` into an external environment. PyAV 16.1.0 is pinned because newer incompatible versions previously broke decoding. No remote summary fallback or unrelated networking/VPN/audio/security changes.
+Both GigaAM and Whisper use the independent vaakom-speech package. Keep existing model paths and any explicit trusted worker. Install the pinned `scripts/requirements.txt` into an external environment. PyAV 16.1.0 is pinned because newer incompatible versions previously broke decoding. No remote summary fallback or unrelated networking/VPN/audio/security changes.
 
 Run the repository's synthetic checks before publication; these do not prove live audio, real browser attribution or semantic correctness. When changing this skill, update `metadata.version` and `CHANGELOG.md` together using semantic versioning and actual checks. Preserve local operational history outside public Git; ordinary meeting processing is not a new release.
 

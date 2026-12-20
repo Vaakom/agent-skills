@@ -4,9 +4,9 @@
 
 | Скилл | Что делает | Требования |
 |---|---|---|
-| [YouTube Transcript](youtube-transcript/SKILL.md) | Выбирает выступления по таймкодам или названиям и сохраняет русскую стенограмму | Python, yt-dlp, PyAV и локальная конфигурация GigaAM из Dion |
+| [YouTube Transcript](youtube-transcript/SKILL.md) | Выбирает выступления по таймкодам или названиям и сохраняет русскую стенограмму | Python и yt-dlp для субтитров. Для аудио дополнительно [Speech to Text](https://github.com/Vaakom/speech-to-text) и PyAV. [Установка](youtube-transcript/SETUP.md) |
 | [Brainstorm](brainstorm/SKILL.md) | Сохраняет результаты проектных обсуждений и помогает продолжить их с открытого вопроса | Markdown, доступ к хранилищу |
-| [Dion Secretary](dion-secretary/SKILL.md) | Записывает встречи, расшифровывает локально, готовит протокол с ассистентом или локальной моделью | Windows, Python 3.12+, аудиоустройства; для записи Dion Speaker Helper |
+| [Dion Secretary](dion-secretary/SKILL.md) | Записывает встречи, расшифровывает локально, готовит протокол с ассистентом или локальной моделью | Windows, Python 3.12+, аудиоустройства, Dion Speaker Helper для записи. [Speech to Text](https://github.com/Vaakom/speech-to-text) для распознавания |
 | [Домашние задания МЭШ](mesh-homework/README.md) | Собирает задания за неделю в [таблицу Markdown](mesh-homework/examples/week.md) | Агент с доступом к браузеру, родительская сессия МЭШ, Python 3 |
 | [mos-meter-readings](mos-meter-readings/SKILL.md) | Получает и передаёт показания счётчиков воды и электричества на mos.ru | Codex, подключённый Microsoft Edge или Google Chrome, авторизованный сеанс |
 | [Screen Photos to Markdown / Фото и видео экрана в Markdown](#screen-photos-and-scrolling-video-to-markdown--фото-и-видео-экрана-в-markdown) | Склеивает длинные документы из отдельных фотографий экрана или из видео со скроллингом | Агент с поддержкой анализа изображений; Obsidian с Excalidraw для просмотра схем |
@@ -82,6 +82,7 @@ Dion Speaker Helper — отдельное расширение и native host; 
 Из корня репозитория выполните:
 
 ```text
+python -m pip install --no-deps -r dion-secretary/scripts/requirements-speech.txt
 python -X utf8 -B tests/run_checks.py
 ```
 

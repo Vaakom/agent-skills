@@ -1,0 +1,1 @@
+vaakom-speech @ https://github.com/Vaakom/speech-to-text/releases/download/v0.1.0/vaakom_speech-0.1.0-py3-none-any.whl#sha256=af0d7fb549fe1dee2875900ce7efc79c63469d8add9995f883c4ca4110c2126c

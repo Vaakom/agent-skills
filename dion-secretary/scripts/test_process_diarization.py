@@ -12,6 +12,8 @@ def test():
     with tempfile.TemporaryDirectory(prefix='secretary-integration-') as tmp:
         root=Path(tmp); source=root/'fixture.wav';source.write_bytes(b'fixture')
         model=root/'model';model.mkdir();(model/'model.bin').write_bytes(b'fixture')
+        (model/'tokenizer.json').touch()
+        (model/'config.json').touch()
         notes=root/'notes';sessions=root/'sessions';sessions.mkdir()
         words=[SimpleNamespace(start=.2,end=.8,word='Первый'),SimpleNamespace(start=2.2,end=2.8,word='Второй')]
         segment=SimpleNamespace(words=words)

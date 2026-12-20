@@ -515,10 +515,11 @@ def model_path():
 
 def setup_models():
     if CONFIG.get('speech_engine','whisper') == 'gigaam-v4':
-        if not speech_ready():raise RuntimeError('GigaAM local installation is incomplete; see references/setup.md and the bundled GigaAM setup/check scripts')
+        if not speech_ready():raise RuntimeError('GigaAM local installation is incomplete; see references/setup.md and the speech library setup/check scripts')
         output({'speech_engine':'gigaam-v4','speech_model_ready':True,'downloads_attempted':False})
         return
-    if (model_path() / 'model.bin').exists():
+    from vaakom_speech import ready
+    if ready(CONFIG):
         print('Speech model already present', flush=True)
     else:
         from faster_whisper.utils import download_model
@@ -671,7 +672,6 @@ def redact_transcript_text(text, terms):
 
 
 def process(args):
-    from faster_whisper import WhisperModel
     os.environ.update(HF_HUB_OFFLINE='1', HF_HUB_DISABLE_TELEMETRY='1', TRANSFORMERS_OFFLINE='1')
     partial = getattr(args, 'allow_partial', False)
     if partial and args.file:
@@ -729,47 +729,15 @@ def process(args):
         if any(path == remote_source for _, path in tracks):
             print('Separating voices locally.', flush=True)
             turns = run_worker(remote_source, session, CONFIG, args.num_speakers or -1)
-    engine=CONFIG.get('speech_engine','whisper')
-    if engine == 'gigaam-v4':
-        from gigaam_adapter import transcribe_tracks
-        rows=transcribe_tracks(tracks,session,CONFIG)
-    elif engine == 'whisper':
-        if not (model_path() / 'model.bin').exists(): raise RuntimeError('Speech model not ready. Run setup-models.')
-        import whisper_checkpoint
-        options = dict(language='ru', vad_filter=True, beam_size=5,
-                       condition_on_previous_text=CONFIG.get('speech_condition_on_previous_text', True),
-                       word_timestamps=True)
-        model_file = model_path() / 'model.bin'
-        checkpoint = session / 'transcript.partial.json'
-        if args.resume and Path(args.resume).resolve() != session:
-            raise ValueError('--resume must refer to the selected session.')
-        signature = whisper_checkpoint.identity(tracks, {
-            'model': [str(model_file.resolve()), model_file.stat().st_size, model_file.stat().st_mtime_ns],
-            'options': options, 'device': 'cpu', 'compute_type': 'int8'
-        })
-        legacy = bool(args.file) and not (session / 'speech-engine.json').exists()
-        rows = whisper_checkpoint.load(checkpoint, signature, tracks, allow_legacy=legacy) if args.resume else []
-        model = WhisperModel(str(model_path()), device='cpu', compute_type='int8', cpu_threads=6, local_files_only=True)
-        def save_progress():
-            write_json(checkpoint, {'schema': 1, 'identity': signature, 'rows': rows})
-        for label, source in tracks:
-            print('Transcribing locally: ' + label, flush=True)
-            resume_at = max((r['end'] for r in rows if r['speaker'] == label), default=0)
-            segments, _ = model.transcribe(str(source), **options, clip_timestamps=[resume_at] if resume_at else '0')
-            for index, seg in enumerate(segments):
-                if seg.words:
-                    for word in seg.words:
-                        if word.end > resume_at:
-                            rows.append({'start': word.start, 'end': word.end, 'speaker': label, 'text': word.word.strip()})
-                elif seg.end > resume_at:
-                    rows.append({'start': seg.start, 'end': seg.end, 'speaker': label, 'text': seg.text.strip()})
-                if index % 10 == 0:
-                    save_progress()
-            save_progress()
-        del model
-    else:
-        raise RuntimeError('Unsupported speech engine: '+str(engine))
-    rows.sort(key=lambda r: r['start'])
+    from vaakom_speech import transcribe_tracks
+    engine = CONFIG.get('speech_engine', 'whisper')
+    if engine == 'whisper' and args.resume and Path(args.resume).resolve() != session:
+        raise ValueError('--resume must refer to the selected session.')
+    speech = dict(CONFIG, speech_engine=engine)
+    if engine == 'whisper':
+        speech['speech_model_dir'] = str(model_path())
+    rows = transcribe_tracks(tracks, session, speech, resume=bool(args.resume),
+                             allow_legacy=bool(args.file))
     if use_diarization:
         from diarization import annotate, merge_words
         rows = annotate(rows, turns or [])
@@ -803,11 +771,11 @@ def process(args):
 
 
 def speech_ready():
-    if CONFIG.get('speech_engine','whisper') == 'gigaam-v4':
-        cfg=CONFIG['gigaam']; folder=Path(cfg['model_root'])
-        worker=Path(cfg.get('worker') or Path(__file__).with_name('gigaam_worker.py'))
-        return Path(cfg['python']).is_file() and worker.is_file() and all((folder/name).is_file() for name in ['v4_rnnt.ckpt','v4_rnnt_raw_tokenizer.model','v4_rnnt_e2e_tokenizer.model'])
-    return (model_path()/'model.bin').is_file()
+    try:
+        from vaakom_speech import ready
+    except ImportError:
+        return False
+    return ready(CONFIG)
 
 
 def doctor():
@@ -834,19 +802,12 @@ def doctor():
 
 def self_test(args):
     if args.audio:
-        from faster_whisper import WhisperModel
+        from vaakom_speech import transcribe_tracks
         os.environ.update(HF_HUB_OFFLINE='1', HF_HUB_DISABLE_TELEMETRY='1', TRANSFORMERS_OFFLINE='1')
         started = time.monotonic()
-        if CONFIG.get('speech_engine','whisper') == 'gigaam-v4':
-            from gigaam_adapter import transcribe_tracks
-            test_session=ROOT/('selftest-gigaam-'+str(time.time_ns()))
-            recognized=' '.join(r['text'] for r in transcribe_tracks([('test',Path(args.audio))],test_session,CONFIG))
-        else:
-            model = WhisperModel(str(model_path()), device='cpu', compute_type='int8', cpu_threads=6, local_files_only=True)
-            started = time.monotonic()
-            segments, _ = model.transcribe(args.audio, language='ru', vad_filter=True, beam_size=5)
-            recognized = ' '.join(s.text.strip() for s in segments)
-            del model
+        test_session = ROOT / ('selftest-speech-' + str(time.time_ns()))
+        recognized = ' '.join(r['text'] for r in transcribe_tracks(
+            [('test', Path(args.audio))], test_session, CONFIG))
         (ROOT / 'self-test-transcript.txt').write_text(recognized, 'utf-8')
         if not all(word in recognized.lower() for word in ['анна', 'отч', 'бюджет']):
             raise RuntimeError('Synthetic speech recognition did not recover expected words. Inspect self-test-transcript.txt.')

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.6.0 - 2026-12-20
+
+- GigaAM и Whisper используют независимую библиотеку vaakom-speech 0.1.0. Сохранены настройки моделей, пользовательский обработчик, продолжение Whisper и протоколы. Установка описана в references/setup.md.
+
 ## 2.5.0 - 2026-12-01
 
 - Upgrade the Dion speech engine to official GigaAM-v4 RNNT and use the `e2e` decoding head with word timestamps.

@@ -12,7 +12,7 @@ flowchart TB
     B -->|Остановка| H
     H --> I{"Запрошена обработка?<br/>Codex"}
     I -->|Нет| Z(["Аудио сохранено"])
-    I -->|Да| J["Распознать речь выбранным движком<br/>secretary.py process · настроенный ASR<br/>gigaam_adapter.py / gigaam_worker.py"]
+    I -->|Да| J["Распознать речь выбранным движком<br/>secretary.py process · настроенный ASR<br/>vaakom_speech.transcribe_tracks"]
     B -->|Готовая запись| J
     J --> K["Привязать имена из журнала Dion<br/>dion-speaker-helper · auto_journals.py / speaker_names.py"]
     K --> L["Экспортировать стенограмму и временные метки<br/>secretary.py process"]
@@ -39,7 +39,7 @@ flowchart TB
 
 Источник: [SKILL.md](SKILL.md). Схема сверена с инструкцией 2026-10-27.
 - Выходные каталоги задаются параметрами sessions и notes. Настройки компьютера находятся в исключённых из Git config.json и references/local.md.
-- GigaAM-v4 использует gigaam_worker.py, Whisper — faster-whisper. Движок задаётся настройками; автоматического переключения нет.
+- GigaAM-v4 использует обработчик пакета vaakom-speech, Whisper — faster-whisper. Движок задаётся настройками; автоматического переключения нет.
 
 Configuration: `secretary.py` loads the explicit `DION_SECRETARY_CONFIG` override or `%LOCALAPPDATA%/DionSecretary/config.json`, with legacy adjacent-file fallback. The recording workflow is unchanged.
 
@@ -49,6 +49,6 @@ Recording health: secretary.py callbacks count written frames; recording_health.
 
 Version diagnostics: installation_versions.py consumes fresh journal metadata. Stop: recording_health.py saves recording-summary.md; secretary.py returns it and appends it to automatic completion. Processing remains separate.
 
-Recovery: secretary.py retries the original loopback endpoint and capture_recovery.py preserves source segments and timeline gaps. A finalized failed session can be processed explicitly with `--allow-partial`. whisper_checkpoint.py validates resumable Whisper progress. minutes_handoff.py flags unresolved evidence references in Codex decisions and tasks and copies the completeness notice.
+Recovery: secretary.py retries the original loopback endpoint and capture_recovery.py preserves source segments and timeline gaps. A finalized failed session can be processed explicitly with `--allow-partial`. The speech library validates resumable Whisper progress. minutes_handoff.py flags unresolved evidence references in Codex decisions and tasks and copies the completeness notice.
 
 Token usage: token_usage.py saves `token-usage.json` in the minutes job folder, using Ollama response counters or a supplied Codex CLI completion event.

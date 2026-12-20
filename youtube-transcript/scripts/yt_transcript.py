@@ -15,7 +15,6 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 from urllib.request import urlopen
 
-ROOT = Path(__file__).resolve().parents[2]
 CLOCK = r'(?:\d+:)?\d{1,2}:[0-5]\d'
 LINE = re.compile(r'^\s*[-•\[]?\s*(' + CLOCK + r')(?:\s*[-–—]\s*(' + CLOCK + r'))?[\]\s:–—-]+(.+)$')
 
@@ -166,22 +165,52 @@ def load(path):
     return json.loads(path.read_text(encoding='utf-8-sig'))
 
 
-def dion_config():
-    local = Path(os.environ.get('LOCALAPPDATA') or Path.home()/'.local/share')/'DionSecretary/config.json'
-    default = local if local.is_file() else ROOT/'dion-secretary/config.json'
-    path = Path(os.environ.get('DION_SECRETARY_CONFIG', str(default))).expanduser().resolve()
-    if not path.is_file():
-        raise ValueError('Настройте Dion или задайте DION_SECRETARY_CONFIG. См. SETUP.md.')
-    config = load(path)
-    if not Path(config.get('runtime', '')).is_absolute():
-        raise ValueError('Укажите абсолютный путь runtime в конфигурации Dion.')
-    return config
+LOCAL_CONFIG = Path(__file__).resolve().parents[1] / 'config.local.json'
+
+
+def settings():
+    base = Path(os.environ.get('LOCALAPPDATA') or Path.home()/'.local/share')/'YouTubeTranscript'
+    override = os.environ.get('YT_TRANSCRIPT_CONFIG')
+    default = LOCAL_CONFIG if LOCAL_CONFIG.is_file() else base/'config.json'
+    path = Path(override).expanduser() if override else default
+    if override and not path.is_file():
+        raise ValueError('Проверьте путь YT_TRANSCRIPT_CONFIG.')
+    cfg = load(path) if path.is_file() else {}
+    runtime = Path(os.environ.get('YT_TRANSCRIPT_RUNTIME') or cfg.get('runtime', str(base)))
+    if not runtime.is_absolute():
+        raise ValueError('Укажите абсолютный путь runtime в конфигурации YouTube.')
+    return cfg, runtime
+
+
+def engine_name(config):
+    return {'gigaam-v4': 'GigaAM v4', 'whisper': 'Whisper'}.get(config.get('speech_engine', 'gigaam-v4'), 'ASR')
+
+
+def speech_api(config):
+    try:
+        from vaakom_speech import ready, transcribe_tracks
+        import av
+    except ImportError:
+        raise ValueError('Для распознавания нужны vaakom-speech и PyAV. См. SETUP.md.') from None
+    speech = dict(config)
+    speech.setdefault('speech_engine', 'gigaam-v4')
+    if not ready(speech):
+        raise ValueError('Настройте локальную модель для распознавания в YT_TRANSCRIPT_CONFIG. См. SETUP.md.')
+    return transcribe_tracks, speech
+
+
+def check_speech(config):
+    # Check before capturing audio or requesting a signed stream URL.
+    speech_api(config)
 
 
 def youtube(key, tools):
     if (tools/'yt-dlp'/'yt_dlp').is_dir():
         sys.path.insert(0, str(tools/'yt-dlp'))
-    import yt_dlp
+    try:
+        import yt_dlp
+    except ImportError:
+        raise ValueError('Для загрузки метаданных установите yt-dlp. См. SETUP.md.') from None
     log = Silent()
     opts = dict(quiet=True, cachedir=False, noplaylist=True,
                 skip_download=True, getcomments=False, socket_timeout=15, retries=1,
@@ -332,8 +361,7 @@ def edge(tools,key,folder,start=0,end=None,rate=1,audio=False,frames=False,**vis
 
 def recognize(source, a, b, duration, config, work, captured_start=None):
     start, end = max(0,a-3), min(duration,b+3)
-    sys.path.insert(0, str(ROOT/'dion-secretary'/'scripts'))
-    from gigaam_adapter import transcribe_tracks
+    transcribe_tracks, config = speech_api(config)
     with tempfile.TemporaryDirectory(dir=work) as folder:
         folder = Path(folder)
         wav = folder/'part.wav'
@@ -544,6 +572,8 @@ def process(args, config, tools):
             cached = frame_cache(work,key,a,b,args.speed)
             if cached:
                 report_frames(cached,tools)
+        if args.edge and not hit:
+            check_speech(config)
         if args.edge and (not hit or (args.illustrations and not cached)):
             with tempfile.TemporaryDirectory(dir=work) as tmp:
                 folder = Path(tmp)
@@ -559,7 +589,7 @@ def process(args, config, tools):
                     rows = recognize(wav,a,b,meta['duration'],config,work,captured_start=left)
                     if not rows:
                         raise ValueError('Речь не распознана в диапазоне '+stamp(a)+'–'+stamp(b))
-                    entry = dict(rows=rows,engine=f'GigaAM v4 · Edge {args.speed}×',speed=args.speed)
+                    entry = dict(rows=rows,engine=f'{engine_name(config)} · Edge {args.speed}×',speed=args.speed)
                     atomic(path,entry)
                 else:
                     entry = load(path)
@@ -577,7 +607,8 @@ def process(args, config, tools):
             if credible(rows,a,b):
                 engine = 'YouTube'
             else:
-                engine = 'GigaAM v4'
+                check_speech(config)
+                engine = engine_name(config)
                 rows = recognize(args.audio or remote_audio(online()),a,b,meta['duration'],config,work)
             if not rows:
                 raise ValueError('Речь не распознана в диапазоне '+stamp(a)+'–'+stamp(b))
@@ -615,8 +646,8 @@ def parser():
 if __name__ == '__main__':
     args = parser().parse_args()
     try:
-        cfg = dion_config()
-        process(args,cfg,Path(cfg['runtime']).parent/'youtube-transcript')
+        cfg, runtime = settings()
+        process(args,cfg,runtime)
     except ValueError as exc:
         # Never print signed stream URLs or third-party exception contents.
         msg = str(exc)

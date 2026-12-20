@@ -195,9 +195,20 @@ def classify(job, part, tools, stats):
     return dict(manifest=str(manifest), **cached)
 
 
+def speech_identity(config):
+    # A one-time migration can retain the previous opaque hash without retaining
+    # unrelated client settings. Any change to the new settings invalidates it.
+    current = dict(config)
+    migration = current.pop('cache_migration', {})
+    fingerprint = digest(current)
+    if migration.get('settings') == fingerprint and migration.get('previous'):
+        return migration['previous']
+    return fingerprint
+
+
 def interval(args, config, tools, work, meta, a, b, stats):
     identity = dict(version=1, id=meta['id'], duration=meta['duration'], start=a, end=b,
-                    speed=args.speed, config=digest(config), frames=y.FRAME_VERSION)
+                    speed=args.speed, config=speech_identity(config), frames=y.FRAME_VERSION)
     # Only immutable speech is shared. Each output owns its disposable artifacts.
     owner = digest([identity,str(args.output.resolve()),args.illustrations])
     index = work/('auto-'+owner+'.json')
@@ -221,6 +232,8 @@ def interval(args, config, tools, work, meta, a, b, stats):
         if not args.illustrations:
             report['blocks'] = [part for x in blocks(a,b,meta['duration'])
                                 if (part := read(job/f'block-{x[0]}.json'))]
+    if not hit:
+        y.check_speech(config)
     if not hit or args.illustrations:
         plan = list(blocks(a,b,meta['duration']))
         parts = []
@@ -246,7 +259,7 @@ def interval(args, config, tools, work, meta, a, b, stats):
             rates = sorted(set(p['rate'] for p in parts))
             speech = dict(identity=identity, rows=rows, rates=rates,
                           retries=[p['bounds'][:2] for p in parts if p['retry']],
-                          engine='GigaAM v4 · Edge '+' / '.join(f'{r}×' for r in rates))
+                          engine=y.engine_name(config)+' · Edge '+' / '.join(f'{r}×' for r in rates))
             save(job/'speech.json',speech)
             save(shared,speech)
     report['rates'] = speech['rates']

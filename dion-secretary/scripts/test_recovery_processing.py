@@ -10,7 +10,7 @@ import wave
 
 import minutes_handoff
 import secretary
-import whisper_checkpoint
+from vaakom_speech import whisper_checkpoint
 
 
 class RecoveryProcessingTests(unittest.TestCase):
@@ -50,6 +50,8 @@ class RecoveryProcessingTests(unittest.TestCase):
             model = root / 'model'
             model.mkdir()
             (model / 'model.bin').touch()
+            (model / 'tokenizer.json').touch()
+            (model / 'config.json').touch()
             active = root / 'active.json'
             active.write_text(json.dumps({'session': str(session), 'pid': 123}), 'utf-8')
             args = SimpleNamespace(file=None, session=str(session), resume=None, allow_partial=True,

@@ -18,21 +18,47 @@ INFO = dict(id=KEY,title='Тема [ссылка](test)',duration=5421,
 
 class Transcript(unittest.TestCase):
     def test_config_resolution(self):
-        with tempfile.TemporaryDirectory() as tmp, patch.object(y, 'ROOT', Path(tmp)), \
-                patch.dict(y.os.environ, {'LOCALAPPDATA': tmp}, clear=True):
-            legacy = Path(tmp)/'dion-secretary/config.json'
-            local = Path(tmp)/'DionSecretary/config.json'
-            with self.assertRaisesRegex(ValueError, 'DION_SECRETARY_CONFIG'):
-                y.dion_config()
-            for path in (legacy, local):
-                path.parent.mkdir()
-                path.write_text(y.json.dumps({'runtime': str(path.parent)}), encoding='utf8')
-                self.assertEqual(y.dion_config()['runtime'], str(path.parent))
-            y.os.environ['DION_SECRETARY_CONFIG'] = str(legacy)
-            self.assertEqual(y.dion_config()['runtime'], str(legacy.parent))
-            legacy.write_text('{"runtime":"relative"}', encoding='utf8')
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(y.os.environ, {
+                'LOCALAPPDATA': tmp, 'DION_SECRETARY_CONFIG': 'missing.json'}, clear=True):
+            with patch.object(y, 'LOCAL_CONFIG', Path(tmp)/'config.local.json'):
+                self.assertEqual(y.settings(), ({}, Path(tmp)/'YouTubeTranscript'))
+                y.LOCAL_CONFIG.write_text(y.json.dumps({'runtime':tmp}), 'utf8')
+                self.assertEqual(y.settings()[1], Path(tmp))
+            path = Path(tmp)/'custom.json'
+            y.os.environ['YT_TRANSCRIPT_CONFIG'] = str(path)
+            with self.assertRaisesRegex(ValueError, 'YT_TRANSCRIPT_CONFIG'):
+                y.settings()
+            path.write_text(y.json.dumps({'runtime': tmp, 'speech_engine':'whisper'}), 'utf8')
+            cfg, runtime = y.settings()
+            self.assertEqual(y.engine_name(cfg), 'Whisper')
+            self.assertEqual(runtime, Path(tmp))
+            path.write_text('{"runtime":"relative"}', 'utf8')
             with self.assertRaisesRegex(ValueError, 'runtime'):
-                y.dion_config()
+                y.settings()
+
+    def test_optional_speech(self):
+        with patch.dict(sys.modules, {'vaakom_speech': None, 'av': None}):
+            with self.assertRaisesRegex(ValueError, 'vaakom-speech'):
+                y.speech_api({})
+
+    def test_migrated_cache_identity(self):
+        import auto_edge
+        cfg = {'speech_engine': 'whisper'}
+        fingerprint = auto_edge.digest(cfg)
+        cfg['cache_migration'] = {'settings': fingerprint, 'previous': 'old'}
+        self.assertEqual(auto_edge.speech_identity(cfg), 'old')
+        cfg['speech_engine'] = 'gigaam-v4'
+        self.assertNotEqual(auto_edge.speech_identity(cfg), 'old')
+
+    def test_captions_without_speech(self):
+        with patch.dict(sys.modules, {'vaakom_speech': None, 'av': None}), \
+                patch.object(y, 'youtube', return_value=INFO), \
+                patch.object(y, 'fetch_captions', return_value=[[i,i+2,'Слово'+chr(1072+i//2)+' пример'+chr(1072+i//2)] for i in range(10,50,2)]):
+            y.process(y.parser().parse_args([KEY, '--inspect']), {}, self.root)
+            self.invoke('subtitles.md','00:10-00:50')
+            self.invoke('cached.md','00:10-00:50')
+            self.preflight.assert_not_called()
+            self.assertIn('Слово', (self.root/'cached.md').read_text('utf8'))
 
     def test_auth_message(self):
         import types
@@ -54,6 +80,7 @@ class Transcript(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
+        self.preflight = self.enterContext(patch.object(y, "check_speech"))
         self.meta = dict(INFO,outline=y.outline(INFO))
 
     def test_select(self):
@@ -213,7 +240,7 @@ class Transcript(unittest.TestCase):
         import types
         def fake(*args):
             return [dict(start=i,end=i+.25,text=str(i)) for i in (.1,1,4,5)]
-        with patch.dict(sys.modules,{'gigaam_adapter':types.SimpleNamespace(transcribe_tracks=fake)}):
+        with patch.object(y, 'speech_api', return_value=(fake, {})):
             self.invoke('offset.md','00:10-00:14',['--edge','--speed','2'])
         entry=y.load(self.root/'cache'/KEY/'10-14.json')
         self.assertEqual(entry['speed'],2)
@@ -254,7 +281,7 @@ class Transcript(unittest.TestCase):
         import types
         def fake(*args):
             return [dict(start=i,end=i+0.5,text=str(i)) for i in (2,3,7,8)]
-        with patch.dict(sys.modules,{'gigaam_adapter':types.SimpleNamespace(transcribe_tracks=fake)}):
+        with patch.object(y, 'speech_api', return_value=(fake, {})):
             rows=y.recognize(None,10,15,50,{},self.root)
         self.assertEqual(clip.call_args.args[1:3],(7,18))
         self.assertEqual([r[2] for r in rows],['3','7'])
@@ -267,6 +294,7 @@ class Automatic(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
+        self.preflight = self.enterContext(patch.object(y, "check_speech"))
         self.work = self.root/'cache'/KEY
         self.calls = []
         self.failure = []

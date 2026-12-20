@@ -30,6 +30,7 @@
 /youtube-transcript/**
 !/youtube-transcript/SKILL.md
 !/youtube-transcript/SETUP.md
+!/youtube-transcript/requirements-speech.txt
 !/youtube-transcript/agents/
 !/youtube-transcript/agents/openai.yaml
 !/youtube-transcript/scripts/

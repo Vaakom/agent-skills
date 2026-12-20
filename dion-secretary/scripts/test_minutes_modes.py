@@ -114,14 +114,14 @@ class Modes(unittest.TestCase):
                 secretary.main()
                 self.assertEqual((process if command=='process' else summarize).call_args.args[0].minutes_provider,'codex')
     def process_fixture(self,provider,minutes_mock):
-        import gigaam_adapter, speaker_names
+        import vaakom_speech, speaker_names
         source=self.work/'audio.wav';source.write_bytes(b'fixture')
         sessions=self.work/'sessions';sessions.mkdir();notes=self.work/'notes'
         args=SimpleNamespace(file=str(source),resume=None,session=None,title='Проверка',
             speaker_mode='browser',no_diarization=False,num_speakers=None,
             meeting_journal=None,minutes_provider=provider)
         rows=[{'start':1.,'end':2.,'speaker':'? Анна','text':'Проверю документ.'}]
-        with patch.dict(secretary.CONFIG,notes=str(notes),speech_engine='gigaam-v4'),patch.object(secretary,'SESSIONS',sessions),patch.object(gigaam_adapter,'transcribe_tracks',return_value=rows),patch.object(speaker_names,'apply_names',side_effect=lambda rows,session:rows),patch.object(secretary,'minutes',minutes_mock),patch.object(secretary,'output') as output:
+        with patch.dict(secretary.CONFIG,notes=str(notes),speech_engine='gigaam-v4'),patch.object(secretary,'SESSIONS',sessions),patch.object(vaakom_speech,'transcribe_tracks',return_value=rows),patch.object(speaker_names,'apply_names',side_effect=lambda rows,session:rows),patch.object(secretary,'minutes',minutes_mock),patch.object(secretary,'output') as output:
             try:
                 secretary.process(args)
             except RuntimeError:
