@@ -26,7 +26,6 @@
 !/youtube-transcript/scripts/edge.cjs
 !/youtube-transcript/scripts/auto_edge.py
 !/youtube-transcript/scripts/classify_frames.py
-!/local-permissions/
 !/screen-photos-to-markdown/
 !/yandex-books/
 /yandex-books/**
