@@ -14,6 +14,40 @@ from vaakom_speech import whisper_checkpoint
 
 
 class RecoveryProcessingTests(unittest.TestCase):
+    def test_register_matches_stages_and_never_queues_existing_work(self):
+        from meeting_register import refresh, TITLE
+        from meeting_autostop import room_name
+        self.assertIsNone(room_name('room?token=hidden'))
+        with TemporaryDirectory() as work:
+            root = Path(work)
+            notes = root/'notes'
+            notes.mkdir()
+            keys = [f'2026-12-22_11-00-0{i}_Тест' for i in range(6)]
+            for i,key in enumerate(keys):
+                folder = root/key
+                folder.mkdir()
+                (folder/'meta.json').write_text(json.dumps(dict(title='Test',created='date',room='room')), 'utf-8')
+                state = ['stopped','recording','error','stopped','stopped','stopped'][i]
+                (folder/'status.json').write_text(json.dumps(dict(state=state)), 'utf-8')
+                with wave.open(str(folder/'remote.wav'),'wb') as audio:
+                    audio.setparams((1,2,8000,0,'NONE','none'))
+                    audio.writeframes(bytes(80))
+            (root/keys[3]/'transcript.json').write_text('[]')
+            for key in keys[4:]:
+                (notes/(key+' — стенограмма.md')).write_text('Done')
+            (notes/(keys[5]+'.md')).write_text('Minutes')
+            (root/keys[0]/'status.json').write_text(json.dumps(
+                dict(state='stopped', recording_report=dict(capture_gaps=[{'seconds':14}]))))
+            rows = refresh(root,notes)
+            self.assertEqual(next(r['warning'] for r in rows if r['pending']), 'Неполный звук')
+            self.assertEqual([r['key'] for r in rows if r['pending']],keys[:1])
+            self.assertEqual([r['key'] for r in rows if r['transcript'] and not r['minutes']],[keys[4]])
+            self.assertEqual(rows, refresh(root,notes))
+            self.assertEqual(len(rows),6)
+            (notes/(TITLE+'.md')).write_text('Personal')
+            with self.assertRaises(ValueError):
+                refresh(root,notes)
+
     def test_whisper_uses_valid_checkpoint_and_rejects_changed_source_or_settings(self):
         with TemporaryDirectory() as folder:
             source = Path(folder) / 'source.wav'

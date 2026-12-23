@@ -1,8 +1,8 @@
 ---
 name: dion-secretary
-description: Record Dion meetings on Windows, transcribe locally and prepare Russian minutes with Codex by default or a local model on explicit request. Use for recording, stopping and processing Dion meeting recordings.
+description: Record Dion meetings on Windows, attach shared-screen screenshots on request, transcribe locally and prepare Russian minutes with Codex by default or a local model on explicit request.
 metadata:
-  version: "2.6.0"
+  version: "2.8.0"
 ---
 
 # Dion secretary
@@ -12,6 +12,14 @@ metadata:
 Use `scripts/secretary.py` with the configured Python environment. Read `references/local.md` if it exists: it contains this computer's verified paths and preferences and is excluded from Git. Load `%LOCALAPPDATA%/DionSecretary/config.json` first, or the file named by `DION_SECRETARY_CONFIG`. Adjacent `config.json` is a legacy fallback for installations not yet migrated. Machine settings must remain outside the synchronized vault. Follow [setup.md](references/setup.md) for a new installation. Do not reuse another computer's paths or change the selected speech engine, device, model or output folder without a reason established by the request.
 
 Recordings, models, runtime and dependency environments stay outside the skill repository. Export notes only to the configured `notes` directory. Do not assume a particular vault or model installation exists.
+
+## Screenshot only
+
+Optional Dion Speaker Helper 0.10.0 adds a single-click toolbar capture during screen sharing in Chrome 127+. Outside a presentation the icon opens the journal. Right-click for journal, settings and diagnostics. The **Снимок демонстрации** popup button remains available. A click saves one PNG through the 0.9.0 local host configured with the recorder's notes directory. This path requires no assistant, OCR or hotkey. Do not duplicate a button capture. The skill and manual workflow do not depend on the extension.
+
+For «Сделай скриншот» during recording, use status to verify one live recording and matching Dion window. Use the available computer-use tool for one requested frame. Keep only the shared presentation, excluding participant tiles, camera feeds, controls, chats and overlays. Never save a full-window intermediate. If the share cannot be isolated, explain and skip. Recheck the same active session before writing. Do not start or stop recording.
+
+Save only the local crop as PNG in configured notes with the exact session directory basename followed by " — экран HH-MM-SS.png" (local capture time). Create exclusively, adding -2, -3 etc. before .png for collisions. No OCR, new Markdown note or content description unless requested. Confirm briefly. Finalization embeds the files automatically for either provider. Do not load the pictures into the minutes model.
 
 ## Recording
 
@@ -26,7 +34,7 @@ Loopback captures all sound on that output, not just Dion. Explain this when sta
 
 Fresh lifecycle-capable journals enable speaker-name observation and meeting-window binding. Select among several meetings explicitly using --meeting-journal DIRECTORY. Missing, ambiguous or incompatible journals do not block requested audio capture: report the limits on names and individual-window observation. Reload an updated unpacked extension before testing it.
 
-Stop automatically only when the bound meeting window closes or all Chrome windows disappear. Tab-only closure, navigation, disappearing participants and apparent meeting end produce uncertain advisories while audio continues. Missing/stale journals, monitor failures and unknown probes are not closure evidence. Whole-browser closure requires previously observed Chrome windows and two seconds of confirmed absence; minimized windows remain open. Without confirmed journal binding only whole-browser closure can be monitored reliably.
+An explicit closure of the bound meeting tab starts a 60-second grace period. A confirmed return to the same room cancels the stop and rebinds the recorder if unambiguous. Multiple matches leave audio running. A confirmed bound window closure or all Chrome windows disappearing still permits automatic stop. Navigation, silence, missing participants, missing journals and monitor failures never trigger a stop by themselves. Advisory events are logged without additional windows. Whole-browser closure requires previously observed Chrome windows and two seconds of confirmed absence. Without confirmed journal binding only whole-browser closure can be monitored reliably.
 
 Close both WAV tracks and save stop-reason.json before launching the detached prominent Windows completion dialog. It requests a system sound and remains until acknowledged. Notification failures do not invalidate saved audio. Delivery is retained in meeting-completion.json; advisory evidence in meeting-observations.jsonl. Separate reminders request desktop notifications at 60 minutes and every 30 minutes afterwards; missed intervals are skipped. Windows settings may suppress display. These are not chat messages. Automatic stop does not start transcription.
 
@@ -35,6 +43,12 @@ Immediately report failed stages, timeouts and unexpected worker exit before dia
 If the remote stream stops or ceases to deliver buffers, the recorder warns and retries the original matching WASAPI loopback endpoint. It keeps recovered segments and logs attempts in `audio-recovery.jsonl`. The finalized remote WAV contains silence for detected gaps so later timestamps remain on the original timeline. Treat those gaps as missing audio.
 
 An unsuccessful `start` also requests a detached, persistent Windows alert with the failure reason. Alert delivery is separate from the recording result; if Windows cannot show it, report that limitation in chat. A microphone failure alone is not a failed start when the remote track records successfully.
+
+## Meeting register
+
+The room is the decoded Dion event slug in the bound journal. Keep the requested title separately. Never infer a room from the title or store the full URL in the register. The generated note “Реестр записей Dion” lists available local sessions and archived transcripts by exact session key. Use `meetings` to refresh it, `meetings --pending` for the audio queue and `meetings --without-minutes` for transcripts without a matching protocol. These commands do not call ASR.
+
+On an explicit request such as «расшифруй все нерасшифрованные встречи», take the pending keys oldest first. Recheck each key against the pending list before running `process --session DIRECTORY` under configured sessions. Complete each handoff below, report gaps, skip changed or uncertain sessions, continue independent items, then refresh and report remaining keys. Never retry a failed recording as partial without a recovery request. Do not rerun ASR for existing transcripts. If only minutes are requested, use summarize on the existing transcript.
 
 ## Transcription and speaker evidence
 
@@ -88,7 +102,7 @@ Review [WORKFLOW.md](WORKFLOW.md) whenever this skill changes. Update affected s
 
 ## Recording health (2.2)
 
-Status preserves seconds as worker elapsed time and adds elapsed_seconds and per-track audio_health (written frames, audio_seconds, expected duration and last-buffer age). No buffers for five seconds or a substantial duration gap requests one persistent warning per track/problem; silence containing PCM frames is healthy data. Warnings do not stop remote capture. After closing WAVs, recording-report.json checks actual headers and reports missing/short/unreadable tracks, microphone mode and journal binding. For a bound journal the report estimates observed intervals between adjacent samples at most 1.5 seconds apart, separately counting named-indicator intervals. Long gaps are never filled; this is not proof of identities. Unbound coverage stays unknown. doctor checks independent components without starting Ollama; local model checks are not required for Codex minutes.
+Status preserves seconds as worker elapsed time and adds elapsed_seconds and per-track audio_health (written frames, audio_seconds, expected duration and last-buffer age). For each recording, request at most one capture warning per track. Missing buffers for five seconds, duration gaps, device failures and retries share that limit even after reconnection or notification failure. Silence containing PCM frames is healthy data. Warnings do not stop remote capture. After closing WAVs, recording-report.json checks actual headers and reports missing/short/unreadable tracks, microphone mode and journal binding. For a bound journal the report estimates observed intervals between adjacent samples at most 1.5 seconds apart, separately counting named-indicator intervals. Long gaps are never filled; this is not proof of identities. Unbound coverage stays unknown. doctor checks independent components without starting Ollama; local model checks are not required for Codex minutes.
 
 ## GigaAM-v4 (2.5)
 

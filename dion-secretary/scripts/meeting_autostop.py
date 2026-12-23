@@ -1,4 +1,4 @@
-"""Browser lifecycle evidence; only window/browser closure permits automatic stop."""
+"""Bound browser lifecycle events with a reconnect interval for tab closure."""
 import ctypes
 import json
 import os
@@ -15,7 +15,16 @@ REASONS = {
     'manual_stop': 'Запись остановлена по команде пользователя',
 }
 
-AUTO_STOP_REASONS = frozenset({'browser_closed', 'browser_window_closed'})
+AUTO_STOP_REASONS = frozenset({'browser_closed', 'browser_window_closed', 'tab_closed'})
+TAB_GRACE = 60
+
+
+def room_name(value):
+    if not isinstance(value, str) or not value.strip() or value == 'DION':
+        return None
+    if any(c in value for c in '/\\?#') or not value.isprintable():
+        return None
+    return value.strip()[:160]
 
 
 def completion_message(title, reason):
@@ -101,7 +110,8 @@ def select_binding(journals, choice=None):
     if state.get('state') != 'active' or state.get('meeting_id') != meta['meeting_id']:
         raise RuntimeError('Активность вкладки Dion не подтверждена; наблюдение недоступно.')
     return {key: meta[key] for key in ('client', 'tab', 'meeting_id')} | {
-        'lifecycle_path': str(lifecycle), 'bound_at': time.time()}
+        'lifecycle_path': str(lifecycle), 'bound_at': time.time(),
+        'room': room_name(meta.get('title')), 'page_id': meta.get('page_id')}
 
 
 class MeetingMonitor:
@@ -115,6 +125,44 @@ class MeetingMonitor:
         self.browser_missing_since = None
         self.last_probe = float('-inf')
         self.browser_state = None
+        self.deadline = None
+        self.cancelled = False
+        self.next_check = 0
+
+    def tab_close(self, state, event, now):
+        bound = self.binding
+        if (self.cancelled or state.get('state') != 'ended' or
+                state.get('reason') != 'tab_closed' or state.get('meeting_id') != bound['meeting_id'] or
+                not event.get('page_id') or event['page_id'] != state.get('page_id') or
+                state.get('ended_at') != event.get('ended_at')):
+            return None
+        if self.deadline is None:
+            self.deadline = now + TAB_GRACE
+        if now < self.next_check and now < self.deadline:
+            return None
+        self.next_check = now + 1
+        root = Path(bound['lifecycle_path']).parents[2]
+        from auto_journals import live_journals
+        matches = []
+        for item in live_journals(root)['meetings']:
+            meta = json.loads((Path(item['path']) / 'meta.json').read_text('utf-8'))
+            if meta.get('tab') == bound['tab'] and meta.get('page_id') == event['page_id']:
+                continue
+            if (meta.get('client') == bound['client'] and
+                    (meta.get('meeting_id') == bound['meeting_id'] or
+                     (bound.get('room') and room_name(meta.get('title')) == bound['room']))):
+                matches.append((item, meta.get('started_at') or 0))
+        if matches:
+            self.deadline = None
+            self.cancelled = True
+            if len(matches) == 1 and matches[0][1] >= event['ended_at']:
+                replacement = select_binding({'meetings':[matches[0][0]]})
+                self.binding = replacement
+                self.cancelled = False
+            return None
+        if now >= self.deadline:
+            return 'tab_closed'
+        return None
 
     def poll(self, now=None):
         now = time.monotonic() if now is None else now
@@ -142,13 +190,15 @@ class MeetingMonitor:
             return None  # Missing/stale journal is not meeting-end evidence.
         if state.get('client') != self.binding['client'] or state.get('tab') != self.binding['tab']:
             return None
-        events = sorted(state.get('ends', []),
+        events = sorted(reversed(state.get('ends', [])),
                         key=lambda event: event.get('reason') not in AUTO_STOP_REASONS)
         for event in events:
             if (event.get('meeting_id') == self.binding['meeting_id'] and
                     event.get('ended_at', 0) >= self.binding['bound_at'] and
                     event.get('reason') in REASONS):
                 reason = event['reason']
+                if reason == 'tab_closed':
+                    return self.tab_close(state, event, now)
                 if reason == 'browser_window_closed' and self.browser_state is False:
                     return 'browser_closed'
                 return reason

@@ -17,6 +17,33 @@ class Modes(unittest.TestCase):
         self.source.write_text(self.text,'utf-8')
     def prep(self,provider='codex'):
         return h.prepare(self.source,self.work/'meeting.md','Тест','2026-10-18',self.work,provider)
+    def test_screens_in_minutes(self):
+        note=self.work/'2026-10-18_23-59-00_Тест.md'
+        prefix=note.stem+' — экран '
+        names=[prefix+x+'.png' for x in ('23-59-59','00-00-01','00-00-01-2','00-00-01-10')]
+        self.assertEqual(h.append_screens('text',note),'text')
+        for name in names[::-1]+[prefix+'24-00-00.png',prefix+'00-90-10.png',prefix+'00-00-01-1.png',
+                                names[0].replace('Тест','Тест 2'),names[0]+'.bak']:
+            (self.work/name).write_bytes(b'fixture')
+        (self.work/(prefix+'01-00-01.png')).touch()
+        draft=self.work/'body.md'
+        draft.write_text('Обсуждение','utf-8')
+        for provider in ('local','codex'):
+            job,_=h.prepare(self.source,note,'Тест','date',self.work,provider)
+            for _ in range(2):
+                h.finalize(job,draft,lambda *_:{})
+                text=note.read_text('utf-8')
+                self.assertEqual([x for x in text.splitlines() if x.startswith('![[')],
+                                 ['![['+n+']]' for n in names])
+                self.assertEqual(h.append_screens(text,note),text)
+        body='![[folder/'+names[0]+'|600]]'
+        self.assertEqual(h.append_screens(body,note).count(names[0]),1)
+        tail='\n\n## Итог\n\nТекст'
+        partial='## Демонстрация экрана\n\n**00:00:01**\n\n![['+names[1]+']]'+tail
+        updated=h.append_screens(partial,note)
+        self.assertTrue(updated.endswith(tail))
+        self.assertEqual([x for x in updated.splitlines() if x.startswith('![[')],
+                         ['![['+n+']]' for n in names])
     def test_codex_handoff_never_calls_local(self):
         with patch.object(secretary,'minutes',side_effect=AssertionError('Local model called')):
             result=secretary.create_minutes_handoff(self.source,self.work/'meeting.md','Тест','date',self.work,'codex')

@@ -74,12 +74,24 @@ def start_with_alert(args):
         raise
 
 
-def notify_microphone_issue(session, message, result_name):
-    try:
-        from recording_reminders import launch_notification
-        launch_notification(session, message, title='Dion: микрофон недоступен', result_name=result_name)
-    except Exception as exc:
-        print(f'MICROPHONE ALERT ERROR: {exc}', file=sys.stderr, flush=True)
+class CaptureAlerts:
+    """One attempt per track in this recording, even if Windows fails."""
+    def __init__(self, session, errors):
+        self.session = session
+        self.errors = errors
+        self.attempted = set()
+
+    def warn(self, label, message, result_name, *, mic_failure=False):
+        if label in self.attempted:
+            return
+        self.attempted.add(label)
+        try:
+            from recording_reminders import launch_notification
+            title = 'Dion: микрофон недоступен' if mic_failure else 'Dion: audio capture warning'
+            launch_notification(self.session, message, title=title, result_name=result_name,
+                                prominent=not mic_failure)
+        except Exception as exc:
+            self.errors.append(f'{label} notification: {exc}')
 
 
 def alive(pid):
@@ -141,6 +153,7 @@ def start(args):
     write_json(session / 'meta.json', {'title': args.title, 'created': dt.datetime.now().isoformat(),
                'speaker': selected[speaker], 'mic': None if args.no_mic else selected[mic],
                'meeting_watch_binding': binding, 'journal_issue': journal_issue,
+               'room': (binding or {}).get('room'),
                'microphone_warning': mic_warning})
     cmd = [sys.executable, '-B', str(Path(__file__).resolve()), '_record', '--session', str(session), '--speaker', str(speaker)]
     cmd += ['--no-mic'] if args.no_mic else ['--mic', str(mic)]
@@ -173,7 +186,8 @@ def record(args):
     from recording_health import AudioHealth, inspect_wavs, journal_diagnostic, inspect_journal, save_recording_summary
     from capture_recovery import assemble_remote, device_signature, matching_device, record_event, report_capture_gaps
     health = AudioHealth(start_time)
-    health_notified = set()
+    alerts = CaptureAlerts(session, errors)
+    health_logged = set()
     lock = threading.Lock()
     reminders = None
     segments = []
@@ -251,7 +265,7 @@ def record(args):
                     mic_warning = f'Microphone unavailable; recording remote audio only: {exc}'
                     errors.append(mic_warning)
             if mic_warning:
-                notify_microphone_issue(session, mic_warning, 'microphone-warning.json')
+                alerts.warn('microphone', mic_warning, 'microphone-warning.json', mic_failure=True)
             from recording_reminders import RecordingReminders
             title = json.loads((session / 'meta.json').read_text('utf-8'))['title']
             reminders = RecordingReminders(session, title, start_time)
@@ -272,6 +286,11 @@ def record(args):
             while not (session / 'stop.flag').exists():
                 try:
                     detected = monitor.poll() if monitor else None
+                    if monitor and isinstance(getattr(monitor, 'binding', None), dict) and monitor.binding != binding:
+                        metadata.setdefault('prior_bindings', []).append(binding)
+                        binding = monitor.binding
+                        metadata['meeting_watch_binding'] = binding
+                        write_json(session / 'meta.json', metadata)
                 except Exception as exc:
                     # A monitor failure is not evidence of window/browser closure.
                     detected = None
@@ -283,7 +302,6 @@ def record(args):
                 if detected and detected not in observations:
                     observations.add(detected)
                     from meeting_autostop import observation_message
-                    from recording_reminders import launch_notification
                     try:
                         current_title = json.loads((session / 'meta.json').read_text('utf-8'))['title']
                     except (OSError, ValueError, KeyError):
@@ -293,8 +311,6 @@ def record(args):
                     try:
                         with (session / 'meeting-observations.jsonl').open('a', encoding='utf-8') as log:
                             log.write(json.dumps(last_observation, ensure_ascii=False) + '\n')
-                        launch_notification(session, last_observation['message'], title='Возможно, встреча завершилась',
-                                            result_name='meeting-observation-' + str(len(observations)) + '.json')
                     except Exception as exc:
                         errors.append('meeting notification: ' + str(exc))
                 now = time.monotonic()
@@ -310,12 +326,8 @@ def record(args):
                         errors.append(f'Remote loopback {issue}; trying the original endpoint.')
                         record_event(session, 'interrupted', at=now, last_buffer=last_buffer,
                                      reason=issue, device=remote_device, warnings=errors[-10:])
-                        try:
-                            from recording_reminders import launch_notification
-                            launch_notification(session, errors[-1], title='Dion: audio capture warning',
-                                                result_name='audio-recovery-warning.json', prominent=True)
-                        except Exception as exc:
-                            errors.append('audio recovery notification: ' + str(exc))
+                        if watch_state(monitor, binding) != 'waiting_for_return':
+                            alerts.warn('remote', errors[-1], 'audio-recovery-warning.json')
                         retry_at = now
                 if 'remote' not in streams and now >= retry_at and not (session / 'stop.flag').exists():
                     attempt += 1
@@ -346,14 +358,15 @@ def record(args):
                         pass
                     mic_warning = 'Microphone stream stopped; remote audio recording continues.'
                     errors.append(mic_warning)
-                    notify_microphone_issue(session, mic_warning, 'microphone-stream-warning.json')
+                    alerts.warn('microphone', mic_warning, 'microphone-stream-warning.json', mic_failure=True)
                 with lock:
                     state = {'state': 'recording', 'seconds': round(time.monotonic() - start_time, 1),
                              'levels': dict(levels), 'warnings': errors[-10:],
                              'microphone': 'unavailable' if mic_warning else ('disabled' if args.no_mic else 'recording'),
                              'automatic_stop_enabled': monitor is not None,
                              'automatic_stop_reasons': (sorted(AUTO_STOP_REASONS) if binding else ['browser_closed']) if monitor else [],
-                             'meeting_watch': {'state': ('watching' if binding else 'browser_only') if monitor else 'unavailable',
+                             'room': metadata.get('room'),
+                             'meeting_watch': {'state': watch_state(monitor, binding),
                                                'tab': binding['tab'] if binding else None,
                                                'journal_issue': metadata.get('journal_issue'),
                                                'last_observation': last_observation}}
@@ -366,16 +379,12 @@ def record(args):
                     logged_offsets.add(path)
                 for label, metrics in state['audio_health'].items():
                     issue = metrics['state']
-                    if issue in ('no_data', 'stalled', 'duration_gap') and (label, issue) not in health_notified:
-                        health_notified.add((label, issue))
+                    if issue in ('no_data', 'stalled', 'duration_gap') and (label, issue) not in health_logged:
+                        health_logged.add((label, issue))
                         message = f'{label}: {issue}; recorded {metrics["audio_seconds"]} seconds. Check audio capture.'
                         errors.append(message)
-                        try:
-                            from recording_reminders import launch_notification
-                            launch_notification(session, message, title='Dion: audio capture warning',
-                                                result_name=f'audio-health-{label}-{issue}.json', prominent=True)
-                        except Exception as exc:
-                            errors.append('audio health notification: ' + str(exc))
+                        if label != 'remote' or watch_state(monitor, binding) != 'waiting_for_return':
+                            alerts.warn(label, message, f'audio-health-{label}-{issue}.json')
                 write_json(session / 'status.json', state)
                 time.sleep(.5)
             for stream in streams.values():
@@ -447,6 +456,16 @@ def record(args):
     finally:
         if reminders is not None:
             reminders.close()
+
+
+def watch_state(monitor, binding):
+    if not monitor:
+        return 'unavailable'
+    if not binding or getattr(monitor, 'cancelled', False) is True:
+        return 'browser_only'
+    if isinstance(getattr(monitor, 'deadline', None), (float, int)):
+        return 'waiting_for_return'
+    return 'watching'
 
 
 def status():
@@ -762,7 +781,10 @@ def process(args):
     slug = session.name
     note_dir = Path(CONFIG['notes']); note_dir.mkdir(parents=True, exist_ok=True)
     transcript_note = note_dir / (slug + ' — стенограмма.md')
-    transcript_note.write_text('# ' + meta['title'] + ' — стенограмма\n\n' + markdown_text, 'utf-8')
+    from meeting_register import room_for, clean
+    room = room_for(session, meta)
+    room_line = ('Комната Dion · ' + clean(room) + '\n\n') if room else ''
+    transcript_note.write_text('# ' + meta['title'] + ' — стенограмма\n\n' + room_line + markdown_text, 'utf-8')
     # Export speech first: local-model failure cannot hide a completed transcript.
     output({'state': 'transcribed', 'session': str(session), 'transcript': str(transcript_note)})
     data = create_minutes_handoff(transcript_note, note_dir / (slug + '.md'),
@@ -830,9 +852,17 @@ def self_test(args):
     output({'local_minutes_test': 'passed', 'file': str(ROOT / 'self-test-protocol.md')})
 
 
+def update_register():
+    from meeting_register import refresh
+    return refresh(SESSIONS, CONFIG['notes'])
+
+
 def main():
     p = argparse.ArgumentParser()
     sub = p.add_subparsers(dest='command', required=True)
+    sp = sub.add_parser('meetings')
+    sp.add_argument('--pending', action='store_true', help='List stopped recordings awaiting transcription')
+    sp.add_argument('--without-minutes', action='store_true', help='List transcripts awaiting minutes')
     for name in ['start', '_record']:
         sp = sub.add_parser(name); sp.add_argument('--speaker', type=int); sp.add_argument('--mic', type=int); sp.add_argument('--no-mic', action='store_true')
         sp.add_argument('--title', default='Встреча Dion'); sp.add_argument('--session')
@@ -851,6 +881,25 @@ def main():
     for name in ['devices', 'status', 'stop', 'doctor', 'setup-models']: sub.add_parser(name)
     sp = sub.add_parser('self-test'); sp.add_argument('--audio')
     args = p.parse_args()
+    if args.command == 'meetings':
+        rows = update_register()
+        if args.pending:
+            rows = [r for r in rows if r['pending']]
+        elif args.without_minutes:
+            rows = [r for r in rows if r['transcript'] and not r['minutes']]
+        output({'count':len(rows), 'meetings':rows})
+        return
+    try:
+        dispatch(args)
+    finally:
+        if args.command in ('_record', 'process', 'summarize', 'finalize-minutes'):
+            try:
+                update_register()
+            except Exception as exc:
+                print(f'Meeting register update failed: {exc}', file=sys.stderr, flush=True)
+
+
+def dispatch(args):
     if getattr(args, 'minutes_model', None):
         CONFIG['minutes_model'] = args.minutes_model
         args.minutes_provider = 'local'

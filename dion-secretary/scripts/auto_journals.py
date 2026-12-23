@@ -26,6 +26,10 @@ def prepare_journal(session,root=DEFAULT_ROOT,choice=None):
         if not selected.is_relative_to(root.resolve()):raise ValueError('Journal selection outside journal root')
         if selected.name=='events.jsonl':selected=selected.parent
     groups={}
+    recording=json.loads((session/'meta.json').read_text('utf-8'))
+    history=recording.get('prior_bindings') or []
+    bound_keys={(b['client'],b['tab'],b['meeting_id']) for b in
+                history+[recording.get('meeting_watch_binding')] if b and history and not selected}
     for meta_path in sorted(root.glob('*/*/meta.json')):
         try:
             meta=json.loads(meta_path.read_text('utf-8'))
@@ -38,12 +42,15 @@ def prepare_journal(session,root=DEFAULT_ROOT,choice=None):
                     events.append(e)
             if not events:continue
             key=(meta['client'],meta['tab'],meta['meeting_id'])
+            if key in bound_keys:
+                key=('confirmed-rejoin',)
             group=groups.setdefault(key,{'meeting_id':meta['meeting_id'],'tab':meta['tab'],
                 'title':meta.get('title','DION'),'paths':[],'events':[]})
             group['paths'].append(str(meta_path.parent.resolve()));group['events'].extend(events)
         except (OSError,ValueError,KeyError,TypeError):continue
     valid=[]
-    for group in groups.values():
+    for key, group in groups.items():
+        if bound_keys and key != ('confirmed-rejoin',):continue
         if selected and str(selected) not in group['paths']:continue
         valid.append(group)
     report['candidates']=[{k:v for k,v in g.items() if k!='events'} for g in groups.values()]

@@ -30,18 +30,23 @@ class FakeAudio:
 
 class StartTests(unittest.TestCase):
     def test_loopback_retry_preserves_timeline_and_honors_stop(self):
-        for recover in (True, False):
-            with self.subTest(recover=recover), tempfile.TemporaryDirectory() as folder:
+        for recover, count, mic in ((True, 1, False), (False, 1, False), (True, 20, False), (True, 20, True)):
+            with self.subTest(recover=recover, count=count, mic=mic), tempfile.TemporaryDirectory() as folder:
                 import wave
                 session = Path(folder)
                 (session / 'meta.json').write_text('{"title":"Synthetic"}', 'utf-8')
                 clock = [100.0]
                 opened = []
+                notices = []
                 class RecoveryAudio(FakeAudio):
                     def get_device_count(self): return 1
                     def get_device_info_by_index(self, index):
                         return {'name': 'Loopback', 'maxInputChannels': 1, 'defaultSampleRate': 10}
-                    def open(self, *, stream_callback, **_):
+                    def open(self, *, stream_callback, input_device_index, **_):
+                        if input_device_index == 2:
+                            stream = FakeStream()
+                            stream.is_active = lambda: clock[0] < 112
+                            return stream
                         opened.append(clock[0])
                         if len(opened) > 1 and not recover:
                             raise OSError('endpoint unavailable')
@@ -52,30 +57,48 @@ class StartTests(unittest.TestCase):
                                                 REASONS={'manual_stop': 'Stopped'}, AUTO_STOP_REASONS=set())
                 reminders = types.SimpleNamespace(
                     RecordingReminders=lambda *_: types.SimpleNamespace(start=lambda: None, close=lambda: None),
-                    launch_notification=lambda *_, **__: None)
+                    launch_notification=lambda *_, **kw: notices.append(kw["result_name"]))
                 levels = types.SimpleNamespace(int16=0, float32=0,
                     frombuffer=lambda *_args, **_kwargs: types.SimpleNamespace(astype=lambda _: []))
                 def next_tick(_):
-                    if clock[0] == 100:
-                        clock[0] = 106
+                    if clock[0] < 100 + 6 * count:
+                        clock[0] += 6
                     else:
                         (session / 'stop.flag').touch()
-                args = argparse.Namespace(session=str(session), speaker=0, mic=None, no_mic=True)
+                args = argparse.Namespace(session=str(session), speaker=0, mic=2 if mic else None, no_mic=not mic)
                 with patch.dict(sys.modules, {'numpy': levels, 'pyaudiowpatch': pa, 'meeting_autostop': monitor,
                                               'recording_reminders': reminders}), \
                         patch.object(secretary.time, 'monotonic', side_effect=lambda: clock[0]), \
                         patch.object(secretary.time, 'sleep', side_effect=next_tick):
                     secretary.record(args)
-                self.assertEqual(opened, [100, 106])
+                self.assertEqual(opened, [100 + 6*i for i in range(count+1)])
+                expected = ['audio-recovery-warning.json']
+                if mic:
+                    expected.append('audio-health-microphone-no_data.json')
+                self.assertEqual(notices, expected)
+                events = (session / 'audio-recovery.jsonl').read_text('utf-8').splitlines()
+                self.assertEqual(sum(json.loads(e)['event'] == 'interrupted' for e in events), count)
                 report = json.loads((session / 'recording-report.json').read_text('utf-8'))
                 self.assertEqual(json.loads((session / 'status.json').read_text('utf-8'))['state'], 'stopped')
                 with wave.open(str(session / 'remote.wav')) as wav:
-                    self.assertEqual(wav.getnframes(), 70 if recover else 10)
+                    self.assertEqual(wav.getnframes(), 60 * count + 10 if recover else 10)
                     if recover:
                         self.assertEqual(wav.readframes(70)[20:120], bytes(100))
                 if recover:
-                    self.assertEqual(report['capture_gaps'], [{'start_seconds': 1, 'end_seconds': 6}])
+                    self.assertEqual(report['capture_gaps'], [{'start_seconds': 1+6*i, 'end_seconds': 6+6*i} for i in range(count)])
                     self.assertFalse(report['complete_remote'])
+
+    def test_capture_warning_scope_and_failed_delivery(self):
+        with patch('recording_reminders.launch_notification', side_effect=OSError('blocked')) as send:
+            for n in (1, 2):
+                errors = []
+                alerts = secretary.CaptureAlerts(Path(str(n)), errors)
+                alerts.warn('remote', 'duration_gap', 'health.json')
+                alerts.warn('remote', 'stream_inactive', 'recovery.json')
+                alerts.warn('microphone', 'no_data', 'mic.json')
+                alerts.warn('microphone', 'stopped', 'stop.json', mic_failure=True)
+                self.assertEqual(send.call_count, n*2)
+                self.assertEqual(errors, ['remote notification: blocked', 'microphone notification: blocked'])
 
     def test_missing_microphone_starts_remote_only(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -94,7 +117,7 @@ class StartTests(unittest.TestCase):
             with patch.object(secretary, 'SESSIONS', root), patch.object(secretary, 'ACTIVE', root / 'active.json'), \
                  patch.object(secretary, 'devices', return_value=available), \
                  patch.object(secretary, 'live_journals', return_value=[]), \
-                 patch('meeting_autostop.select_binding', return_value=(None, None)), \
+                 patch('meeting_autostop.select_binding', return_value=None), \
                  patch.object(secretary.subprocess, 'Popen', side_effect=fake_popen), \
                  patch.object(secretary, 'output') as output:
                 secretary.start(args)
@@ -127,7 +150,7 @@ class StartTests(unittest.TestCase):
             def stop_after_tick(_): (session / 'stop.flag').touch()
             with patch.dict(sys.modules, {'numpy': types.ModuleType('numpy'), 'pyaudiowpatch': pa, 'meeting_autostop': monitor,
                                           'recording_reminders': reminders}), \
-                 patch.object(secretary, 'notify_microphone_issue') as notice, \
+                 patch.object(reminders, 'launch_notification', create=True) as notice, \
                  patch.object(secretary.time, 'sleep', side_effect=stop_after_tick):
                 secretary.record(args)
             state = json.loads((session / 'status.json').read_text('utf-8'))
